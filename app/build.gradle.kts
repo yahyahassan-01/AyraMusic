@@ -132,7 +132,13 @@ android {
     sourceSets {
         listOf("debugYTM", "releaseYTM", "debugVGMYTM", "releaseVGMYTM").forEach { sourceSetName ->
             getByName(sourceSetName) {
+                java.srcDir("src/ytm/java")
                 res.srcDir("src/ytm/res")
+            }
+        }
+        listOf("debug", "release", "debugVGM", "releaseVGM").forEach { sourceSetName ->
+            getByName(sourceSetName) {
+                java.srcDir("src/nonYtm/java")
             }
         }
     }
