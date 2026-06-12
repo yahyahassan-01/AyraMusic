@@ -2,6 +2,8 @@ package me.ayra.music.ui.navigation
 
 sealed interface MainRoute {
     data object Home : MainRoute
+    data object Youtube : MainRoute
+    data object YoutubeLibrary : MainRoute
     data object Search : MainRoute
     data class SearchTracks(val query: String) : MainRoute
     data class SearchArtists(val query: String) : MainRoute

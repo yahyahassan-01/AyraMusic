@@ -162,6 +162,7 @@ import me.ayra.music.ui.navigation.MusicNavigator
 import me.ayra.music.ui.player.AlbumArt
 import me.ayra.music.ui.settings.SettingsScreen
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.ytm.YtmFeature
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
@@ -293,6 +294,8 @@ private data class FolderTreeNode(
 private fun MainRoute.saveableStateKey(searchStateVersion: Int): String =
     when (this) {
         MainRoute.Home -> "home"
+        MainRoute.Youtube -> "youtube"
+        MainRoute.YoutubeLibrary -> "youtube-library"
         MainRoute.Search -> "search:$searchStateVersion"
         is MainRoute.SearchTracks -> "search-tracks:$query"
         is MainRoute.SearchArtists -> "search-artists:$query"
@@ -339,6 +342,7 @@ fun MainScreen(
     onPlaylistEditModeChanged: (Boolean) -> Unit,
     initialTabIndex: Int,
     onTabSelected: (Int) -> Unit,
+    youtubeMusicEnabled: Boolean = false,
 ) {
     val context = LocalContext.current
     val currentRoute = navigator.currentRoute
@@ -398,6 +402,7 @@ fun MainScreen(
                             onPlaylistClick = { navigate(MainRoute.Playlist(it.id)) },
                             onCreatePlaylist = { navigate(MainRoute.SelectPlaylistTracks(it)) },
                             onSearch = { navigate(MainRoute.Search) },
+                            youtubeMusicEnabled = youtubeMusicEnabled,
                             onReplaceCurrentQueue = onReplaceCurrentQueue,
                             onRenamePlaylist = onRenamePlaylist,
                             onDeletePlaylists = onDeletePlaylists,
@@ -465,10 +470,24 @@ fun MainScreen(
                             onCurrentQueueTracksAdded = onCurrentQueueTracksAdded,
                             onPlaylistEditModeChanged = onPlaylistEditModeChanged,
                             onTrackMenu = { trackMenuTrack = it },
+                            youtubeMusicEnabled = youtubeMusicEnabled,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }
+            }
+            if (youtubeMusicEnabled && currentRoute != MainRoute.Settings) {
+                YtmFeature.BottomNavigation(
+                    currentRoute = currentRoute,
+                    onRouteSelected = { route ->
+                        usePopTransition = false
+                        navigator.replaceRoot(route)
+                    },
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 12.dp, end = 12.dp, bottom = 92.dp),
+                )
             }
             trackMenuTrack?.let { track ->
                 TrackActionSheet(
@@ -547,6 +566,7 @@ private fun DetailHost(
     onCurrentQueueTracksAdded: () -> Unit,
     onPlaylistEditModeChanged: (Boolean) -> Unit,
     onTrackMenu: (Track) -> Unit,
+    youtubeMusicEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     when (route) {
@@ -554,10 +574,21 @@ private fun DetailHost(
             Box(modifier = modifier)
         }
 
+        MainRoute.Youtube,
+        MainRoute.YoutubeLibrary -> {
+            YtmFeature.RouteHost(
+                route = route,
+                library = library,
+                onSettings = onSettings,
+                modifier = modifier,
+            )
+        }
+
         MainRoute.Search -> {
             SearchScreen(
                 library = library,
                 onBack = onBack,
+                youtubeMusicEnabled = youtubeMusicEnabled,
                 onTrackClick = onTrackClick,
                 currentTrackId = currentTrackId,
                 onTrackMenu = onTrackMenu,
@@ -830,6 +861,7 @@ private fun HomeScreen(
     onTrackMenu: (Track) -> Unit,
     initialTabIndex: Int,
     onTabSelected: (Int) -> Unit,
+    youtubeMusicEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -978,12 +1010,14 @@ private fun HomeScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = onSearch) {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = stringResource(R.string.search),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                    if (!youtubeMusicEnabled) {
+                        IconButton(onClick = onSearch) {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = stringResource(R.string.search),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
@@ -1264,6 +1298,7 @@ private fun CenteredHomeTabs(
 private fun SearchScreen(
     library: LibraryState,
     onBack: () -> Unit,
+    youtubeMusicEnabled: Boolean,
     onTrackClick: (Track, List<Track>) -> Unit,
     currentTrackId: Long?,
     onTrackMenu: (Track) -> Unit,
@@ -1275,6 +1310,7 @@ private fun SearchScreen(
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedSearchTab by rememberSaveable { mutableIntStateOf(0) }
     val normalizedQuery = query.trim()
     val trackResults =
         if (normalizedQuery.isBlank()) {
@@ -1344,12 +1380,23 @@ private fun SearchScreen(
             }
         }
 
+        if (youtubeMusicEnabled) {
+            YtmFeature.SearchTabs(
+                selectedTab = selectedSearchTab,
+                onTabSelected = { selectedSearchTab = it },
+            )
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (normalizedQuery.isBlank()) {
+            if (youtubeMusicEnabled && selectedSearchTab == 1) {
+                item {
+                    YtmFeature.SearchPlaceholder(normalizedQuery)
+                }
+            } else if (normalizedQuery.isBlank()) {
                 item { EmptyInline(stringResource(R.string.search_hint)) }
             } else {
                 item { SectionTitle("Track (${trackResults.size})") }
@@ -1452,6 +1499,26 @@ private fun SearchScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchPillTab(
+    selected: Boolean,
+    text: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

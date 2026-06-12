@@ -113,6 +113,7 @@ import me.ayra.music.ui.theme.musicColorScheme
 import me.ayra.music.ui.theme.neutralColorScheme
 import me.ayra.music.ui.theme.presetPalettes
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.ytm.YtmFeature
 import kotlin.math.roundToInt
 
 private const val ABOUT_TELEGRAM_URL = "https://t.me/AyraHikari"
@@ -172,9 +173,20 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
-    val title = selectedCategory?.titleRes?.let { stringResource(it) } ?: stringResource(R.string.settings)
+    var selectedYtmSettings by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val title =
+        when {
+            selectedYtmSettings -> YtmFeature.settingsTitle(context)
+            selectedCategory != null -> stringResource(selectedCategory!!.titleRes)
+            else -> stringResource(R.string.settings)
+        }
 
     fun backInSettings() {
+        if (selectedYtmSettings) {
+            selectedYtmSettings = false
+            return
+        }
         selectedCategory =
             when (selectedCategory) {
                 null -> {
@@ -203,9 +215,11 @@ fun SettingsScreen(
                 .background(MaterialTheme.colorScheme.background),
     ) {
         AnimatedContent(
-            targetState = selectedCategory,
+            targetState = selectedCategory to selectedYtmSettings,
             transitionSpec = {
-                val forward = (targetState?.depth ?: 0) > (initialState?.depth ?: 0)
+                val targetDepth = if (targetState.second) 1 else targetState.first?.depth ?: 0
+                val initialDepth = if (initialState.second) 1 else initialState.first?.depth ?: 0
+                val forward = targetDepth > initialDepth
                 val direction =
                     if (forward) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
                 (
@@ -215,10 +229,17 @@ fun SettingsScreen(
                 ).using(SizeTransform(clip = false))
             },
             label = "settings-category",
-        ) { category ->
+        ) { (category, ytmSettings) ->
             when (category) {
                 null -> {
-                    SettingsCategoryList(onCategorySelected = { selectedCategory = it })
+                    if (ytmSettings) {
+                        YtmFeature.SettingsScreen()
+                    } else {
+                        SettingsCategoryList(
+                            onCategorySelected = { selectedCategory = it },
+                            onYoutubeMusicSelected = { selectedYtmSettings = true },
+                        )
+                    }
                 }
 
                 SettingsCategory.LookAndFeel -> {
@@ -267,7 +288,10 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsCategoryList(onCategorySelected: (SettingsCategory) -> Unit) {
+private fun SettingsCategoryList(
+    onCategorySelected: (SettingsCategory) -> Unit,
+    onYoutubeMusicSelected: () -> Unit,
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, top = 92.dp, end = 20.dp, bottom = 116.dp),
@@ -310,6 +334,7 @@ private fun SettingsCategoryList(onCategorySelected: (SettingsCategory) -> Unit)
                     icon = Icons.Rounded.MusicNote,
                     onClick = { onCategorySelected(SettingsCategory.Playlist) },
                 )
+                YtmFeature.SettingsEntry(onOpen = onYoutubeMusicSelected)
                 if (BuildConfig.IS_VGM_BUILD) {
                     SettingsDivider()
                     SettingsNavigationRow(

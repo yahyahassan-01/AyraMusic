@@ -1,0 +1,771 @@
+package me.ayra.music.ytm
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import me.ayra.music.BuildConfig
+import me.ayra.music.LibraryState
+import me.ayra.music.PlaylistGroup
+import me.ayra.music.R
+import me.ayra.music.ui.navigation.MainRoute
+import me.ayra.music.ui.player.AlbumArt
+
+object YtmFeature {
+    val isAvailable: Boolean
+        get() = BuildConfig.IS_YTM_BUILD
+
+    fun isEnabled(context: Context): Boolean = isAvailable && YtmPreferences(context).enabled
+
+    fun settingsTitle(context: Context): String = context.ytmString("youtube_music", "Online Music")
+
+    @Composable
+    fun SettingsEntry(onOpen: () -> Unit) {
+        if (!isAvailable) return
+        SettingsDivider()
+        SettingsNavigationRow(
+            title = ytmString("youtube_music", "Online Music"),
+            subtitle = ytmString("youtube_music_subtitle", "Account, region, quality, and online playback"),
+            icon = Icons.Filled.PlayCircle,
+            onClick = onOpen,
+        )
+    }
+
+    @Composable
+    fun SettingsScreen() {
+        if (!isAvailable) return
+        val context = LocalContext.current
+        val preferences = remember(context) { YtmPreferences(context) }
+        var enabled by remember { mutableStateOf(preferences.enabled) }
+        var accountName by remember { mutableStateOf(preferences.accountName) }
+        var countryContent by remember { mutableStateOf(preferences.countryContent) }
+        var quality by remember { mutableStateOf(preferences.quality) }
+        var downloadQuality by remember { mutableStateOf(preferences.downloadQuality) }
+        var playVideoForVideoTrack by remember { mutableStateOf(preferences.playVideoForVideoTrack) }
+        var videoQuality by remember { mutableStateOf(preferences.videoQuality) }
+        var downloadVideoQuality by remember { mutableStateOf(preferences.downloadVideoQuality) }
+        var sendHistoryFeedback by remember { mutableStateOf(preferences.sendHistoryFeedback) }
+        var playAdultContent by remember { mutableStateOf(preferences.playAdultContent) }
+        var dialog by remember { mutableStateOf<YtmSettingsDialog?>(null) }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, top = 92.dp, end = 20.dp, bottom = 116.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            item {
+                SettingsSectionTitle(ytmString("youtube_music", "Online Music"))
+                SettingsGroup {
+                    SettingsSwitchRow(
+                        title = ytmString("enable_youtube_music", "Enable online music"),
+                        subtitle = ytmString("enable_youtube_music_subtitle", "Show online navigation and search surfaces"),
+                        checked = enabled,
+                        onCheckedChange = {
+                            enabled = it
+                            preferences.enabled = it
+                        },
+                    )
+                    SettingsDivider()
+                    SettingsValueRow(
+                        title = ytmString("account", "Account"),
+                        subtitle = ytmString("youtube_account_subtitle", "Account used for online music"),
+                        value = accountName.ifBlank { ytmString("guest_mode", "Guest mode") },
+                    )
+                    SettingsDivider()
+                    SettingsValueRow(
+                        title = ytmString("country_content", "Country Content"),
+                        subtitle = ytmString("country_content_subtitle", "Region code used for recommendations"),
+                        value = countryContent,
+                        onClick = { dialog = YtmSettingsDialog.Country },
+                    )
+                }
+            }
+            item {
+                SettingsSectionTitle(ytmString("quality", "Quality"))
+                SettingsGroup {
+                    SettingsValueRow(
+                        title = ytmString("quality", "Quality"),
+                        subtitle = ytmString("quality_subtitle", "Preferred playback quality"),
+                        value = quality,
+                        onClick = { dialog = YtmSettingsDialog.Quality },
+                    )
+                    SettingsDivider()
+                    SettingsValueRow(
+                        title = ytmString("download_quality", "Download Quality"),
+                        subtitle = ytmString("download_quality_subtitle", "Preferred audio download quality"),
+                        value = downloadQuality,
+                        onClick = { dialog = YtmSettingsDialog.DownloadQuality },
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = ytmString("play_video_for_video_track", "Play video for video track instead audio"),
+                        subtitle = ytmString("play_video_for_video_track_subtitle", "Use video playback when an item is a video"),
+                        checked = playVideoForVideoTrack,
+                        onCheckedChange = {
+                            playVideoForVideoTrack = it
+                            preferences.playVideoForVideoTrack = it
+                        },
+                    )
+                    SettingsDivider()
+                    SettingsValueRow(
+                        title = ytmString("video_quality", "Video Quality"),
+                        subtitle = ytmString("video_quality_subtitle", "Preferred video playback quality"),
+                        value = videoQuality,
+                        onClick = { dialog = YtmSettingsDialog.VideoQuality },
+                    )
+                    SettingsDivider()
+                    SettingsValueRow(
+                        title = ytmString("download_video_quality", "Download Video Quality"),
+                        subtitle = ytmString("download_video_quality_subtitle", "Preferred video download quality"),
+                        value = downloadVideoQuality,
+                        onClick = { dialog = YtmSettingsDialog.DownloadVideoQuality },
+                    )
+                }
+            }
+            item {
+                SettingsSectionTitle(ytmString("youtube_music", "Online Music"))
+                SettingsGroup {
+                    SettingsSwitchRow(
+                        title = ytmString("send_history_feedback", "Send history feedback"),
+                        subtitle = ytmString("send_history_feedback_subtitle", "Report playback history when signed in"),
+                        checked = sendHistoryFeedback,
+                        onCheckedChange = {
+                            sendHistoryFeedback = it
+                            preferences.sendHistoryFeedback = it
+                        },
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = ytmString("play_adult_content", "Play adult content"),
+                        subtitle = ytmString("play_adult_content_subtitle", "Allow explicit or age-restricted results"),
+                        checked = playAdultContent,
+                        onCheckedChange = {
+                            playAdultContent = it
+                            preferences.playAdultContent = it
+                        },
+                    )
+                }
+            }
+        }
+
+        when (dialog) {
+            YtmSettingsDialog.Country -> SingleChoiceDialog(
+                title = ytmString("country_content", "Country Content"),
+                options = countryOptions,
+                selectedValue = countryContent,
+                onDismiss = { dialog = null },
+                onSelect = {
+                    countryContent = it.value
+                    preferences.countryContent = it.value
+                    dialog = null
+                },
+            )
+
+            YtmSettingsDialog.Quality -> SingleChoiceDialog(
+                title = ytmString("quality", "Quality"),
+                options = qualityOptions,
+                selectedValue = quality,
+                onDismiss = { dialog = null },
+                onSelect = {
+                    quality = it.value
+                    preferences.quality = it.value
+                    dialog = null
+                },
+            )
+
+            YtmSettingsDialog.DownloadQuality -> SingleChoiceDialog(
+                title = ytmString("download_quality", "Download Quality"),
+                options = qualityOptions,
+                selectedValue = downloadQuality,
+                onDismiss = { dialog = null },
+                onSelect = {
+                    downloadQuality = it.value
+                    preferences.downloadQuality = it.value
+                    dialog = null
+                },
+            )
+
+            YtmSettingsDialog.VideoQuality -> SingleChoiceDialog(
+                title = ytmString("video_quality", "Video Quality"),
+                options = videoQualityOptions,
+                selectedValue = videoQuality,
+                onDismiss = { dialog = null },
+                onSelect = {
+                    videoQuality = it.value
+                    preferences.videoQuality = it.value
+                    dialog = null
+                },
+            )
+
+            YtmSettingsDialog.DownloadVideoQuality -> SingleChoiceDialog(
+                title = ytmString("download_video_quality", "Download Video Quality"),
+                options = videoQualityOptions,
+                selectedValue = downloadVideoQuality,
+                onDismiss = { dialog = null },
+                onSelect = {
+                    downloadVideoQuality = it.value
+                    preferences.downloadVideoQuality = it.value
+                    dialog = null
+                },
+            )
+
+            null -> Unit
+        }
+    }
+
+    fun isYtmRoute(route: MainRoute): Boolean = isAvailable && (route == MainRoute.Youtube || route == MainRoute.YoutubeLibrary)
+
+    @Composable
+    fun RouteHost(
+        route: MainRoute,
+        library: LibraryState,
+        onSettings: () -> Unit,
+        modifier: Modifier,
+    ) {
+        if (!isAvailable) return
+        when (route) {
+            MainRoute.Youtube -> YoutubeHomeScreen(onSettings = onSettings, modifier = modifier)
+            MainRoute.YoutubeLibrary -> YoutubeLibraryScreen(library = library, modifier = modifier)
+            else -> Unit
+        }
+    }
+
+    @Composable
+    fun BottomNavigation(
+        currentRoute: MainRoute,
+        onRouteSelected: (MainRoute) -> Unit,
+        modifier: Modifier,
+    ) {
+        if (!isAvailable) return
+        val items =
+            listOf(
+                NavItem(MainRoute.Home, ytmString("my_music", "My Music"), Icons.Filled.LibraryMusic),
+                NavItem(MainRoute.Youtube, ytmString("youtube", "Online"), Icons.Filled.MusicNote),
+                NavItem(MainRoute.YoutubeLibrary, stringResource(R.string.library), Icons.Filled.Folder),
+                NavItem(MainRoute.Search, stringResource(R.string.search), Icons.Filled.Search),
+            )
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { item ->
+                    val selected = currentRoute::class == item.route::class
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onRouteSelected(item.route) }
+                                .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = item.label,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun SearchTabs(
+        selectedTab: Int,
+        onTabSelected: (Int) -> Unit,
+    ) {
+        if (!isAvailable) return
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PillTab(
+                selected = selectedTab == 0,
+                text = ytmString("my_music", "My Music"),
+                onClick = { onTabSelected(0) },
+            )
+            PillTab(
+                selected = selectedTab == 1,
+                text = ytmString("youtube", "Online"),
+                onClick = { onTabSelected(1) },
+            )
+        }
+    }
+
+    @Composable
+    fun SearchPlaceholder(query: String) {
+        if (!isAvailable) return
+        SearchEmpty(
+            if (query.isBlank()) {
+                stringResource(R.string.search_hint)
+            } else {
+                ytmString("youtube_search_placeholder", "Online search skeleton is ready for API access.")
+            },
+        )
+    }
+}
+
+private class YtmPreferences(context: Context) {
+    private val preferences = context.getSharedPreferences("music_preferences", Context.MODE_PRIVATE)
+
+    var enabled: Boolean
+        get() = preferences.getBoolean(KEY_ENABLED, BuildConfig.IS_YTM_BUILD)
+        set(value) = preferences.edit().putBoolean(KEY_ENABLED, value).apply()
+
+    var accountName: String
+        get() = preferences.getString(KEY_ACCOUNT_NAME, "") ?: ""
+        set(value) = preferences.edit().putString(KEY_ACCOUNT_NAME, value).apply()
+
+    var countryContent: String
+        get() = preferences.getString(KEY_COUNTRY_CONTENT, "US") ?: "US"
+        set(value) = preferences.edit().putString(KEY_COUNTRY_CONTENT, value.uppercase()).apply()
+
+    var quality: String
+        get() = preferences.getString(KEY_QUALITY, "High") ?: "High"
+        set(value) = preferences.edit().putString(KEY_QUALITY, value).apply()
+
+    var downloadQuality: String
+        get() = preferences.getString(KEY_DOWNLOAD_QUALITY, "High") ?: "High"
+        set(value) = preferences.edit().putString(KEY_DOWNLOAD_QUALITY, value).apply()
+
+    var playVideoForVideoTrack: Boolean
+        get() = preferences.getBoolean(KEY_PLAY_VIDEO_FOR_VIDEO_TRACK, false)
+        set(value) = preferences.edit().putBoolean(KEY_PLAY_VIDEO_FOR_VIDEO_TRACK, value).apply()
+
+    var videoQuality: String
+        get() = preferences.getString(KEY_VIDEO_QUALITY, "720p") ?: "720p"
+        set(value) = preferences.edit().putString(KEY_VIDEO_QUALITY, value).apply()
+
+    var downloadVideoQuality: String
+        get() = preferences.getString(KEY_DOWNLOAD_VIDEO_QUALITY, "720p") ?: "720p"
+        set(value) = preferences.edit().putString(KEY_DOWNLOAD_VIDEO_QUALITY, value).apply()
+
+    var sendHistoryFeedback: Boolean
+        get() = preferences.getBoolean(KEY_SEND_HISTORY_FEEDBACK, true)
+        set(value) = preferences.edit().putBoolean(KEY_SEND_HISTORY_FEEDBACK, value).apply()
+
+    var playAdultContent: Boolean
+        get() = preferences.getBoolean(KEY_PLAY_ADULT_CONTENT, false)
+        set(value) = preferences.edit().putBoolean(KEY_PLAY_ADULT_CONTENT, value).apply()
+
+    private companion object {
+        const val KEY_ENABLED = "ytm_enabled"
+        const val KEY_ACCOUNT_NAME = "ytm_account_name"
+        const val KEY_COUNTRY_CONTENT = "ytm_country_content"
+        const val KEY_QUALITY = "ytm_quality"
+        const val KEY_DOWNLOAD_QUALITY = "ytm_download_quality"
+        const val KEY_PLAY_VIDEO_FOR_VIDEO_TRACK = "ytm_play_video_for_video_track"
+        const val KEY_VIDEO_QUALITY = "ytm_video_quality"
+        const val KEY_DOWNLOAD_VIDEO_QUALITY = "ytm_download_video_quality"
+        const val KEY_SEND_HISTORY_FEEDBACK = "ytm_send_history_feedback"
+        const val KEY_PLAY_ADULT_CONTENT = "ytm_play_adult_content"
+    }
+}
+
+private data class OptionItem(
+    val value: String,
+    val label: String,
+)
+
+private val qualityOptions =
+    listOf(
+        OptionItem("Auto", "Auto"),
+        OptionItem("High", "High"),
+        OptionItem("Medium", "Medium"),
+        OptionItem("Low", "Low"),
+    )
+
+private val videoQualityOptions =
+    listOf(
+        OptionItem("Auto", "Auto"),
+        OptionItem("1080p", "1080p"),
+        OptionItem("720p", "720p"),
+        OptionItem("480p", "480p"),
+    )
+
+private val countryOptions =
+    listOf(
+        OptionItem("US", "United States"),
+        OptionItem("ID", "Indonesia"),
+        OptionItem("JP", "Japan"),
+    )
+
+private enum class YtmSettingsDialog {
+    Country,
+    Quality,
+    DownloadQuality,
+    VideoQuality,
+    DownloadVideoQuality,
+}
+
+private data class NavItem(
+    val route: MainRoute,
+    val label: String,
+    val icon: ImageVector,
+)
+
+@Composable
+private fun YoutubeHomeScreen(
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = ytmString("youtube", "Online"),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.settings), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+        SearchEmpty(ytmString("youtube_home_placeholder", "Guest mode home skeleton is ready for public browse."))
+    }
+}
+
+@Composable
+private fun YoutubeLibraryScreen(
+    library: LibraryState,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Text(
+                text = stringResource(R.string.library),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        item {
+            SearchEmpty(ytmString("youtube_library_placeholder", "Sign in to sync playlists, liked music, and mixes."))
+        }
+        if (library.playlists.isNotEmpty()) {
+            item { SectionTitle(ytmString("my_music", "My Music")) }
+            items(library.playlists.take(8)) { playlist ->
+                PlaylistRow(playlist = playlist)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionTitle(title: String) {
+    Text(
+        text = title,
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+    )
+}
+
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingsNavigationRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(modifier = Modifier.size(42.dp), shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(9.dp))
+        }
+        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Spacer(Modifier.height(4.dp))
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable { onCheckedChange(!checked) }
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Spacer(Modifier.height(4.dp))
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SettingsValueRow(
+    title: String,
+    subtitle: String,
+    value: String,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Spacer(Modifier.height(4.dp))
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(value, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        modifier = Modifier.padding(horizontal = 18.dp),
+    )
+}
+
+@Composable
+private fun SingleChoiceDialog(
+    title: String,
+    options: List<OptionItem>,
+    selectedValue: String,
+    onDismiss: () -> Unit,
+    onSelect: (OptionItem) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { option ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSelect(option) }
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            if (option.value == selectedValue) Icons.Rounded.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = if (option.value == selectedValue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Text(
+                            option.label,
+                            color = if (option.value == selectedValue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (option.value == selectedValue) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f).padding(start = 14.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun SearchEmpty(message: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Text(
+            text = message,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun PillTab(
+    selected: Boolean,
+    text: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun PlaylistRow(playlist: PlaylistGroup) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumArt(playlist.artwork, Modifier.size(56.dp), RoundedCornerShape(13.dp))
+        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(playlist.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 19.sp)
+            Text(
+                "${playlist.tracks.size} tracks",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ytmString(
+    name: String,
+    fallback: String,
+): String {
+    val context = LocalContext.current
+    return context.ytmString(name, fallback)
+}
+
+private fun Context.ytmString(
+    name: String,
+    fallback: String,
+): String {
+    val id = resources.getIdentifier(name, "string", packageName)
+    return if (id != 0) getString(id) else fallback
+}

@@ -29,6 +29,8 @@ android {
         versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "IS_VGM_BUILD", "false")
+        buildConfigField("boolean", "IS_YTM_BUILD", "false")
     }
 
     signingConfigs {
@@ -45,12 +47,14 @@ android {
     buildTypes {
         debug {
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
+            buildConfigField("boolean", "IS_YTM_BUILD", "false")
             signingConfig = signingConfigs["release"]
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = false
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
+            buildConfigField("boolean", "IS_YTM_BUILD", "false")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -64,6 +68,7 @@ android {
             versionNameSuffix = "-vgm-debug"
             isDebuggable = true
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
+            buildConfigField("boolean", "IS_YTM_BUILD", "false")
             signingConfig = signingConfigs["release"]
         }
         create("releaseVGM") {
@@ -74,6 +79,45 @@ android {
             // applicationIdSuffix = ".vgm"
             versionNameSuffix = "-vgm"
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
+            buildConfigField("boolean", "IS_YTM_BUILD", "false")
+            signingConfig = signingConfigs["release"]
+        }
+        create("debugYTM") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            versionNameSuffix = "-ytm-debug"
+            isDebuggable = true
+            buildConfigField("boolean", "IS_VGM_BUILD", "false")
+            buildConfigField("boolean", "IS_YTM_BUILD", "true")
+            signingConfig = signingConfigs["release"]
+        }
+        create("releaseYTM") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            isMinifyEnabled = true
+            isShrinkResources = false
+            versionNameSuffix = "-ytm"
+            buildConfigField("boolean", "IS_VGM_BUILD", "false")
+            buildConfigField("boolean", "IS_YTM_BUILD", "true")
+            signingConfig = signingConfigs["release"]
+        }
+        create("debugVGMYTM") {
+            initWith(getByName("debugVGM"))
+            matchingFallbacks += listOf("debugVGM", "debug")
+            versionNameSuffix = "-vgm-ytm-debug"
+            isDebuggable = true
+            buildConfigField("boolean", "IS_VGM_BUILD", "true")
+            buildConfigField("boolean", "IS_YTM_BUILD", "true")
+            signingConfig = signingConfigs["release"]
+        }
+        create("releaseVGMYTM") {
+            initWith(getByName("releaseVGM"))
+            matchingFallbacks += listOf("releaseVGM", "release")
+            isMinifyEnabled = true
+            isShrinkResources = false
+            versionNameSuffix = "-vgm-ytm"
+            buildConfigField("boolean", "IS_VGM_BUILD", "true")
+            buildConfigField("boolean", "IS_YTM_BUILD", "true")
             signingConfig = signingConfigs["release"]
         }
     }
@@ -84,6 +128,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    sourceSets {
+        listOf("debugYTM", "releaseYTM", "debugVGMYTM", "releaseVGMYTM").forEach { sourceSetName ->
+            getByName(sourceSetName) {
+                res.srcDir("src/ytm/res")
+            }
+        }
     }
 }
 
@@ -117,6 +168,10 @@ dependencies {
     add("debugVGMImplementation", project(":vgmstream-media3"))
     add("releaseVGMImplementation", project(":vgmstream-core"))
     add("releaseVGMImplementation", project(":vgmstream-media3"))
+    add("debugVGMYTMImplementation", project(":vgmstream-core"))
+    add("debugVGMYTMImplementation", project(":vgmstream-media3"))
+    add("releaseVGMYTMImplementation", project(":vgmstream-core"))
+    add("releaseVGMYTMImplementation", project(":vgmstream-media3"))
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -92,6 +92,7 @@ import me.ayra.music.ui.player.PlayerSheet
 import me.ayra.music.ui.theme.MusicTheme
 import me.ayra.music.ui.theme.ThemeMode
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.ytm.YtmFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -1945,6 +1946,7 @@ fun MusicApp(
     val playerState by viewModel.playerState.collectAsState()
     val preferences = remember(context) { MusicPreferences(context) }
     var fancyBackgroundEnabled by remember { mutableStateOf(preferences.loadFancyBackgroundEnabled()) }
+    var youtubeMusicEnabled by remember { mutableStateOf(YtmFeature.isEnabled(context)) }
     var lastHomeTab by rememberSaveable { mutableStateOf(preferences.loadLastTab(HomeTab.Favorite.ordinal)) }
     var playlistEditMode by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteTracks by remember { mutableStateOf(emptyList<Track>()) }
@@ -2022,6 +2024,7 @@ fun MusicApp(
         val listener =
             SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
                 fancyBackgroundEnabled = preferences.loadFancyBackgroundEnabled()
+                youtubeMusicEnabled = YtmFeature.isEnabled(context)
             }
         preferences.registerSettingsListener(listener)
         onDispose { preferences.unregisterSettingsListener(listener) }
@@ -2092,6 +2095,7 @@ fun MusicApp(
                     lastHomeTab = tabIndex
                     preferences.saveLastTab(tabIndex)
                 },
+                youtubeMusicEnabled = youtubeMusicEnabled,
             )
 
             if (!hidePlayerSheet) {
