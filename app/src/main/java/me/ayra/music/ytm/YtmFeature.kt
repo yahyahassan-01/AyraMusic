@@ -96,8 +96,10 @@ object YtmFeature {
         if (!isAvailable) return
         val context = LocalContext.current
         val preferences = remember(context) { YtmPreferences(context) }
+        val accountRepository = remember(context) { YtmAccountRepository(context) }
         var enabled by remember { mutableStateOf(preferences.enabled) }
         var accountName by remember { mutableStateOf(preferences.accountName) }
+        var accounts by remember { mutableStateOf(accountRepository.loadAccounts()) }
         var countryContent by remember { mutableStateOf(preferences.countryContent) }
         var quality by remember { mutableStateOf(preferences.quality) }
         var downloadQuality by remember { mutableStateOf(preferences.downloadQuality) }
@@ -131,6 +133,7 @@ object YtmFeature {
                         title = ytmString("account", "Account"),
                         subtitle = ytmString("youtube_account_subtitle", "Account used for online music"),
                         value = accountName.ifBlank { ytmString("guest_mode", "Guest mode") },
+                        onClick = { dialog = YtmSettingsDialog.Account },
                     )
                     SettingsDivider()
                     SettingsValueRow(
@@ -210,6 +213,43 @@ object YtmFeature {
         }
 
         when (dialog) {
+            YtmSettingsDialog.Account -> AccountDialog(
+                accounts = accounts,
+                onDismiss = { dialog = null },
+                onAddAccount = {
+                    val placeholder = YoutubeMusicAccount(
+                        name = "Guest User",
+                        email = "guest@example.com",
+                    )
+                    accountRepository.addAccount(placeholder)
+                    accounts = accountRepository.loadAccounts()
+                    preferences.accountName = placeholder.name
+                    accountName = placeholder.name
+                    dialog = null
+                },
+                onSelectAccount = { account ->
+                    accountRepository.selectAccount(account.email)
+                    accounts = accountRepository.loadAccounts()
+                    preferences.accountName = account.name
+                    accountName = account.name
+                    dialog = null
+                },
+                onRemoveAccount = { account ->
+                    accountRepository.removeAccount(account.email)
+                    accounts = accountRepository.loadAccounts()
+                    val selected = accountRepository.getSelectedAccount()
+                    preferences.accountName = selected?.name ?: ""
+                    accountName = selected?.name ?: ""
+                },
+                onLogoutAll = {
+                    accountRepository.logoutAll()
+                    accounts = emptyList()
+                    preferences.accountName = ""
+                    accountName = ""
+                    dialog = null
+                },
+            )
+
             YtmSettingsDialog.Country -> SingleChoiceDialog(
                 title = ytmString("country_content", "Country Content"),
                 options = countryOptions,
@@ -469,6 +509,7 @@ private val countryOptions =
     )
 
 private enum class YtmSettingsDialog {
+    Account,
     Country,
     Quality,
     DownloadQuality,
@@ -700,6 +741,94 @@ private fun SingleChoiceDialog(
             }
         },
         confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun AccountDialog(
+    accounts: List<YoutubeMusicAccount>,
+    onDismiss: () -> Unit,
+    onAddAccount: () -> Unit,
+    onSelectAccount: (YoutubeMusicAccount) -> Unit,
+    onRemoveAccount: (YoutubeMusicAccount) -> Unit,
+    onLogoutAll: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(ytmString("account", "Account")) },
+        text = {
+            Column {
+                if (accounts.isEmpty()) {
+                    Text(
+                        text = ytmString("not_signed_in", "Not signed in"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    accounts.forEach { account ->
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSelectAccount(account) }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = account.name.take(1).uppercase(),
+                                    modifier = Modifier.padding(8.dp),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+                                Text(
+                                    account.name,
+                                    color = if (account.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (account.selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                Text(
+                                    account.email,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (account.selected) {
+                                Icon(
+                                    Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                if (accounts.isNotEmpty()) {
+                    TextButton(onClick = onLogoutAll) {
+                        Text(ytmString("logout_all", "Logout all"))
+                    }
+                }
+                TextButton(onClick = onAddAccount) {
+                    Text(ytmString("add_account", "Add account"))
+                }
+            }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))

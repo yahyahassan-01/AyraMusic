@@ -39,4 +39,8 @@
     <string name="youtube_search_placeholder">Guest YouTube search skeleton is ready for the SimpMusic API port.</string>
     <string name="youtube_home_placeholder">Guest mode home skeleton is ready for public YouTube Music browse.</string>
     <string name="youtube_library_placeholder">Sign in with cookies to sync YouTube playlists, liked music, and mixes.</string>
+    <string name="add_account">Add account</string>
+    <string name="logout_all">Logout all</string>
+    <string name="remove_account">Remove</string>
+    <string name="select_account">Select</string>
 </resources>
