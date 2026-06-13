@@ -45,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,7 @@ import me.ayra.music.PlaylistGroup
 import me.ayra.music.R
 import me.ayra.music.ui.navigation.MainRoute
 import me.ayra.music.ui.player.AlbumArt
+import me.ayra.music.util.AppEvents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -123,6 +125,17 @@ object YtmFeature {
         var sendHistoryFeedback by remember { mutableStateOf(preferences.sendHistoryFeedback) }
         var playAdultContent by remember { mutableStateOf(preferences.playAdultContent) }
         var dialog by remember { mutableStateOf<YtmSettingsDialog?>(null) }
+
+        DisposableEffect(accountRepository, preferences) {
+            val observer: (Unit) -> Unit = {
+                accounts = accountRepository.loadAccounts()
+                val selected = accountRepository.getSelectedAccount()
+                preferences.accountName = selected?.name.orEmpty()
+                accountName = selected?.name.orEmpty()
+            }
+            AppEvents.youtubeAccountChanged += observer
+            onDispose { AppEvents.youtubeAccountChanged -= observer }
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -756,7 +769,7 @@ private fun YoutubeHomeScreen(
 
     val canLoadMore = continuation != null && !isLoadingMore && !isLoading
 
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, continuation, isLoadingMore, isLoading) {
         snapshotFlow {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val totalItems = listState.layoutInfo.totalItemsCount
@@ -903,35 +916,7 @@ private fun YtmSongCard(
     song: YtmSong,
     onClick: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.width(150.dp).clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column {
-            AlbumArt(
-                song.thumbnailUrl?.let { android.net.Uri.parse(it) },
-                Modifier.fillMaxWidth().aspectRatio(1f),
-                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-            )
-            Column(modifier = Modifier.padding(8.dp)) {
-                Text(
-                    song.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    song.artist,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    YtmHomeCard(song.title, song.artist, song.thumbnailUrl, onClick)
 }
 
 @Composable
@@ -939,35 +924,7 @@ private fun YtmAlbumCard(
     album: YtmAlbum,
     onClick: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.width(150.dp).clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column {
-            AlbumArt(
-                album.thumbnailUrl?.let { android.net.Uri.parse(it) },
-                Modifier.fillMaxWidth().aspectRatio(1f),
-                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-            )
-            Column(modifier = Modifier.padding(8.dp)) {
-                Text(
-                    album.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    album.artist,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    YtmHomeCard(album.title, album.artist, album.thumbnailUrl, onClick)
 }
 
 @Composable
@@ -975,30 +932,7 @@ private fun YtmArtistCard(
     artist: YtmArtist,
     onClick: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.width(120.dp).clickable(onClick = onClick),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(
-            modifier = Modifier.padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            AlbumArt(
-                artist.thumbnailUrl?.let { android.net.Uri.parse(it) },
-                Modifier.size(100.dp).clip(CircleShape),
-                CircleShape,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                artist.name,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
+    YtmHomeCard(artist.name, "Artist", artist.thumbnailUrl, onClick)
 }
 
 @Composable
@@ -1006,35 +940,40 @@ private fun YtmPlaylistCard(
     playlist: YtmPlaylist,
     onClick: () -> Unit,
 ) {
-    Surface(
+    YtmHomeCard(playlist.title, playlist.subtitle, playlist.thumbnailUrl, onClick)
+}
+
+@Composable
+private fun YtmHomeCard(
+    title: String,
+    subtitle: String,
+    thumbnailUrl: String?,
+    onClick: () -> Unit,
+) {
+    Column(
         modifier = Modifier.width(150.dp).clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column {
-            AlbumArt(
-                playlist.thumbnailUrl?.let { android.net.Uri.parse(it) },
-                Modifier.fillMaxWidth().aspectRatio(1f),
-                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+        AlbumArt(
+            thumbnailUrl?.let(android.net.Uri::parse),
+            Modifier.fillMaxWidth().aspectRatio(1f),
+            RoundedCornerShape(14.dp),
+        )
+        Text(
+            title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Column(modifier = Modifier.padding(8.dp)) {
-                Text(
-                    playlist.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (playlist.subtitle.isNotBlank()) {
-                    Text(
-                        playlist.subtitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
         }
     }
 }
@@ -1285,13 +1224,23 @@ private fun SettingsSectionTitle(title: String) {
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold,
+    Row(
         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+            modifier = Modifier.size(22.dp),
+        )
+    }
 }
 
 @Composable
@@ -1468,17 +1417,25 @@ private fun AccountDialog(
                                     .padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Surface(
-                                modifier = Modifier.size(40.dp),
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                            ) {
-                                Text(
-                                    text = account.name.take(1).uppercase(),
-                                    modifier = Modifier.padding(8.dp),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            if (account.thumbnailUrl != null) {
+                                AlbumArt(
+                                    android.net.Uri.parse(account.thumbnailUrl),
+                                    Modifier.size(40.dp),
+                                    CircleShape,
                                 )
+                            } else {
+                                Surface(
+                                    modifier = Modifier.size(40.dp),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                ) {
+                                    Text(
+                                        text = account.name.take(1).uppercase(),
+                                        modifier = Modifier.padding(8.dp),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
                             }
                             Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
                                 Text(

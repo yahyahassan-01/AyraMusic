@@ -2171,6 +2171,8 @@ fun MusicApp(
                     onShuffle = viewModel::toggleShuffle,
                     onQueueTrackClick = { track -> viewModel.playTrack(track, playerState.queue) },
                     onRepeat = viewModel::toggleRepeat,
+                    collapsedBottomPadding =
+                        if (youtubeMusicEnabled && navigator.currentRoute != MainRoute.Settings) 84.dp else 0.dp,
                 )
             }
         }

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -25,9 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import me.ayra.music.util.AppEvents
+import org.json.JSONObject
 
 class YtmLoginActivity : ComponentActivity() {
     private var pageFinished by mutableStateOf(false)
+    private var accountSaved = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +51,7 @@ class YtmLoginActivity : ComponentActivity() {
                         factory = { context ->
                             CookieManager.getInstance().apply { setAcceptCookie(true) }
                             WebView(context).apply {
+                                addJavascriptInterface(AccountBridge(), ACCOUNT_BRIDGE)
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.userAgentString =
@@ -67,7 +72,7 @@ class YtmLoginActivity : ComponentActivity() {
                                         ) {
                                             pageFinished = true
                                             if (url != null && isLoginComplete(url)) {
-                                                extractAccountAndFinish()
+                                                extractAccountAndFinish(view)
                                             }
                                         }
 
@@ -88,23 +93,44 @@ class YtmLoginActivity : ComponentActivity() {
     }
 
     private fun isLoginComplete(url: String): Boolean =
-        url.startsWith("https://music.youtube.com") ||
-            url.startsWith("https://myaccount.google.com") ||
-            url.contains("AccountChooser")
+        url.startsWith("https://music.youtube.com")
 
-    private fun extractAccountAndFinish() {
+    private fun extractAccountAndFinish(webView: WebView?) {
+        if (accountSaved || webView == null) return
+        webView.evaluateJavascript(ACCOUNT_SCRIPT, null)
+    }
+
+    private inner class AccountBridge {
+        @JavascriptInterface
+        fun submit(payload: String) {
+            runOnUiThread { saveAccountAndFinish(payload) }
+        }
+    }
+
+    private fun saveAccountAndFinish(payload: String) {
+        if (accountSaved) return
+        val metadata = runCatching { JSONObject(payload) }.getOrElse { JSONObject() }
         val cookieManager = CookieManager.getInstance()
-        val cookies = cookieManager.getCookie("https://accounts.google.com") ?: ""
-        val sidCookie = extractCookieValue(cookies, "SID")
-        val hsidCookie = extractCookieValue(cookies, "HSID")
-        val ssidCookie = extractCookieValue(cookies, "SSID")
-        val email = extractCookieValue(cookies, "SAPISID") // SAPISID often correlates with email
-        val fullCookie = cookieManager.getCookie("https://music.youtube.com") ?: ""
+        val fullCookie =
+            listOfNotNull(
+                cookieManager.getCookie("https://music.youtube.com"),
+                cookieManager.getCookie("https://accounts.google.com"),
+            ).flatMap { it.split(";") }
+                .map(String::trim)
+                .filter(String::isNotBlank)
+                .distinctBy { it.substringBefore("=") }
+                .joinToString("; ")
+        if (fullCookie.isBlank()) return
+
+        val name = metadata.optString("name").ifBlank { "YouTube User" }
+        val email = metadata.optString("email").ifBlank { name }
+        val thumbnailUrl = metadata.optString("thumbnailUrl").ifBlank { null }
 
         val account =
             YoutubeMusicAccount(
-                name = "YouTube User",
-                email = email.ifBlank { "unknown@gmail.com" },
+                name = name,
+                email = email,
+                thumbnailUrl = thumbnailUrl,
                 cookie = fullCookie,
                 selected = true,
             )
@@ -113,6 +139,8 @@ class YtmLoginActivity : ComponentActivity() {
         val existing = repo.loadAccounts()
         existing.forEach { repo.removeAccount(it.email) }
         repo.addAccount(account)
+        accountSaved = true
+        AppEvents.youtubeAccountChanged(Unit)
 
         val resultIntent =
             Intent().apply {
@@ -123,21 +151,61 @@ class YtmLoginActivity : ComponentActivity() {
         finish()
     }
 
-    private fun extractCookieValue(
-        cookieHeader: String,
-        name: String,
-    ): String =
-        cookieHeader
-            .split(";")
-            .map { it.trim() }
-            .firstOrNull { it.startsWith("$name=") }
-            ?.substringAfter("=")
-            ?: ""
-
     companion object {
         const val LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https://music.youtube.com"
         const val EXTRA_ACCOUNT_NAME = "account_name"
         const val EXTRA_ACCOUNT_EMAIL = "account_email"
+        private const val ACCOUNT_BRIDGE = "AyraAccount"
+        private val ACCOUNT_SCRIPT =
+            """
+            (() => {
+              const find = (value, key) => {
+                if (!value || typeof value !== 'object') return null;
+                if (Object.prototype.hasOwnProperty.call(value, key)) return value[key];
+                for (const child of Object.values(value)) {
+                  const found = find(child, key);
+                  if (found != null) return found;
+                }
+                return null;
+              };
+              const text = value => {
+                if (typeof value === 'string') return value;
+                if (!value || typeof value !== 'object') return '';
+                if (value.simpleText) return value.simpleText;
+                if (value.content) return value.content;
+                if (Array.isArray(value.runs)) return value.runs.map(run => run.text || '').join('');
+                return '';
+              };
+              const image = value => {
+                if (!value || typeof value !== 'object') return '';
+                const thumbnails = value.thumbnails || find(value, 'thumbnails');
+                if (Array.isArray(thumbnails) && thumbnails.length) return thumbnails[thumbnails.length - 1].url || '';
+                return value.url || '';
+              };
+              const submit = data => window.AyraAccount.submit(JSON.stringify(data));
+              const fallback = () => submit({
+                name: document.querySelector('[aria-label*="Account"]')?.getAttribute('aria-label') || '',
+                email: '',
+                thumbnailUrl: document.querySelector('img[src*="googleusercontent"]')?.src || ''
+              });
+              try {
+                const config = window.ytcfg;
+                const apiKey = config?.get('INNERTUBE_API_KEY');
+                const context = config?.get('INNERTUBE_CONTEXT');
+                if (!apiKey || !context) { fallback(); return; }
+                fetch('/youtubei/v1/account/account_menu?prettyPrint=false&key=' + encodeURIComponent(apiKey), {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers: {'Content-Type': 'application/json'},
+                  body: JSON.stringify({context})
+                }).then(response => response.json()).then(data => submit({
+                  name: text(find(data, 'accountName')),
+                  email: text(find(data, 'email')),
+                  thumbnailUrl: image(find(data, 'accountPhoto')) || image(find(data, 'avatar'))
+                })).catch(fallback);
+              } catch (_) { fallback(); }
+            })();
+            """.trimIndent()
 
         fun start(context: Context) {
             context.startActivity(Intent(context, YtmLoginActivity::class.java))

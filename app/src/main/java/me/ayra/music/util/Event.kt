@@ -22,3 +22,7 @@ class Event<T> {
         snapshot.forEach { observer -> observer(value) }
     }
 }
+
+object AppEvents {
+    val youtubeAccountChanged = Event<Unit>()
+}

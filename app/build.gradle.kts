@@ -160,6 +160,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.coil.compose)
+    implementation(libs.coil.network.ktor3)
     implementation(libs.google.material)
     implementation(libs.androidx.palette.ktx)
     implementation(libs.androidx.room.runtime)

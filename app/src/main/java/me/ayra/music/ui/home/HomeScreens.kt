@@ -492,7 +492,8 @@ fun MainScreen(
                     modifier =
                         Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(start = 12.dp, end = 12.dp, bottom = 92.dp),
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 )
             }
             trackMenuTrack?.let { track ->

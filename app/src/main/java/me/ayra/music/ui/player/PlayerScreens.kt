@@ -322,6 +322,7 @@ fun PlayerSheet(
     onShuffle: () -> Unit,
     onQueueTrackClick: (Track) -> Unit,
     onRepeat: () -> Unit,
+    collapsedBottomPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -351,7 +352,7 @@ fun PlayerSheet(
         val floatingMiniPlayer = miniPlayerStyle != MusicPreferences.MINI_PLAYER_STYLE_FILLED
         val collapsedOffsetPx =
             with(density) {
-                (maxHeight - miniPlayerHeight - navigationBarBottom).toPx().coerceAtLeast(0f)
+                (maxHeight - miniPlayerHeight - navigationBarBottom - collapsedBottomPadding).toPx().coerceAtLeast(0f)
             }
         val miniHorizontalPadding = if (floatingMiniPlayer) 10.dp else 0.dp
         val maxCoverSize = maxWidth - 48.dp
