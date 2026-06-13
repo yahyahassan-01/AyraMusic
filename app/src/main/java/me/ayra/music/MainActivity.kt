@@ -526,6 +526,20 @@ class MusicViewModel(
         publishPlayerState()
     }
 
+    fun playYtmTrack(
+        song: me.ayra.music.ytm.YtmSong,
+        queue: List<me.ayra.music.ytm.YtmSong> = listOf(song),
+    ) {
+        val player = controller ?: return
+        val ytmTracks = queue.map { it.toLocalTrack() }
+        val startIndex = queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        player.setMediaItems(ytmTracks.map { it.toMediaItem() }, startIndex, 0L)
+        player.prepare()
+        player.play()
+        _playerState.update { it.copy(queue = ytmTracks, currentTrack = ytmTracks.getOrNull(startIndex)) }
+        publishPlayerState()
+    }
+
     fun togglePlayPause() {
         val player = controller ?: return
         if (player.mediaItemCount == 0) return
@@ -947,6 +961,27 @@ private fun Track.toMediaItem(): MediaItem =
                 .setArtworkUri(albumArtUri)
                 .build(),
         ).build()
+
+private fun me.ayra.music.ytm.YtmSong.toLocalTrack(): Track {
+    val videoId = videoId ?: id
+    val uri = Uri.parse("https://www.youtube.com/watch?v=$videoId")
+    return Track(
+        id = stableYtmTrackId(videoId),
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        uri = uri,
+        albumId = 0L,
+        folder = "YouTube Music",
+    )
+}
+
+private fun stableYtmTrackId(videoId: String): Long {
+    var hash = 1125899906842597L
+    videoId.forEach { hash = 31 * hash + it.code }
+    return hash and Long.MAX_VALUE
+}
 
 private fun Context.trackFromExternalUri(uri: Uri): Track {
     val displayName =
@@ -2100,6 +2135,7 @@ fun MusicApp(
                     preferences.saveLastTab(tabIndex)
                 },
                 youtubeMusicEnabled = youtubeMusicEnabled,
+                onYtmTrackClick = { song, queue -> viewModel.playYtmTrack(song, queue) },
             )
 
             if (!hidePlayerSheet) {

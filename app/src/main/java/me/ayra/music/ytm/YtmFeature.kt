@@ -339,11 +339,12 @@ object YtmFeature {
         library: LibraryState,
         onSettings: () -> Unit,
         onNavigate: (MainRoute) -> Unit = {},
+        onYtmTrackClick: (YtmSong, List<YtmSong>) -> Unit = { _, _ -> },
         modifier: Modifier,
     ) {
         if (!isAvailable) return
         when (route) {
-            MainRoute.Youtube -> YoutubeHomeScreen(onSettings = onSettings, onNavigate = onNavigate, modifier = modifier)
+            MainRoute.Youtube -> YoutubeHomeScreen(onSettings = onSettings, onNavigate = onNavigate, onYtmTrackClick = onYtmTrackClick, modifier = modifier)
             MainRoute.YoutubeLibrary -> YoutubeLibraryScreen(library = library, onNavigate = onNavigate, modifier = modifier)
             else -> Unit
         }
@@ -695,6 +696,7 @@ private data class NavItem(
 private fun YoutubeHomeScreen(
     onSettings: () -> Unit,
     onNavigate: (MainRoute) -> Unit = {},
+    onYtmTrackClick: (YtmSong, List<YtmSong>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -845,13 +847,14 @@ private fun YoutubeHomeScreen(
                         ) {
                             items(result.quickPicks.size) { index ->
                                 val song = result.quickPicks[index]
-                                YtmSongCard(song = song, onClick = { onNavigate(MainRoute.YtmPlaylist(song.id)) })
+                                YtmSongCard(song = song, onClick = { onYtmTrackClick(song, result.quickPicks) })
                             }
                         }
                     }
                 }
 
                 allShelves.forEach { shelf ->
+                    val shelfSongs = shelf.items.filterIsInstance<YtmItem.Song>().map { it.song }
                     item { SectionTitle(shelf.title) }
                     item {
                         LazyRow(
@@ -860,7 +863,7 @@ private fun YoutubeHomeScreen(
                         ) {
                             items(shelf.items.size) { index ->
                                 when (val item = shelf.items[index]) {
-                                    is YtmItem.Song -> YtmSongCard(song = item.song, onClick = { onNavigate(MainRoute.YtmPlaylist(item.song.id)) })
+                                    is YtmItem.Song -> YtmSongCard(song = item.song, onClick = { onYtmTrackClick(item.song, shelfSongs) })
                                     is YtmItem.Album -> YtmAlbumCard(album = item.album, onClick = { onNavigate(MainRoute.YtmAlbum(item.album.browseId ?: item.album.id)) })
                                     is YtmItem.Artist -> YtmArtistCard(artist = item.artist, onClick = { onNavigate(MainRoute.YtmArtist(item.artist.browseId ?: item.artist.id)) })
                                     is YtmItem.Playlist -> YtmPlaylistCard(playlist = item.playlist, onClick = { onNavigate(MainRoute.YtmPlaylist(item.playlist.browseId ?: item.playlist.id)) })

@@ -346,6 +346,7 @@ fun MainScreen(
     initialTabIndex: Int,
     onTabSelected: (Int) -> Unit,
     youtubeMusicEnabled: Boolean = false,
+    onYtmTrackClick: (me.ayra.music.ytm.YtmSong, List<me.ayra.music.ytm.YtmSong>) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val currentRoute = navigator.currentRoute
@@ -475,6 +476,7 @@ fun MainScreen(
                             onTrackMenu = { trackMenuTrack = it },
                             youtubeMusicEnabled = youtubeMusicEnabled,
                             onNavigate = { navigate(it) },
+                            onYtmTrackClick = onYtmTrackClick,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -572,6 +574,7 @@ private fun DetailHost(
     onTrackMenu: (Track) -> Unit,
     youtubeMusicEnabled: Boolean,
     onNavigate: (MainRoute) -> Unit = {},
+    onYtmTrackClick: (me.ayra.music.ytm.YtmSong, List<me.ayra.music.ytm.YtmSong>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     when (route) {
@@ -586,6 +589,7 @@ private fun DetailHost(
                 library = library,
                 onSettings = onSettings,
                 onNavigate = onNavigate,
+                onYtmTrackClick = onYtmTrackClick,
                 modifier = modifier,
             )
         }
