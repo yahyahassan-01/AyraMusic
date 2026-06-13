@@ -237,6 +237,10 @@ object FavoriteType {
     const val Folder = "folder"
     const val Album = "album"
     const val Playlist = "playlist"
+    const val YtmTrack = "ytm_track"
+    const val YtmAlbum = "ytm_album"
+    const val YtmArtist = "ytm_artist"
+    const val YtmPlaylist = "ytm_playlist"
 }
 
 data class LibraryState(

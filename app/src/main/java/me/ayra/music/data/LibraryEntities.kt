@@ -161,4 +161,5 @@ data class VgmMetadataEntity(
 object LibrarySource {
     const val MediaStore = "mediastore"
     const val Vgm = "vgm"
+    const val Ytm = "ytm"
 }
