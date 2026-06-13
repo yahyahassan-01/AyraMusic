@@ -1,6 +1,7 @@
 package me.ayra.music.ytm
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,7 +49,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +70,9 @@ import me.ayra.music.PlaylistGroup
 import me.ayra.music.R
 import me.ayra.music.ui.navigation.MainRoute
 import me.ayra.music.ui.player.AlbumArt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object YtmFeature {
     const val QUALITY_AUTO = "Auto"
@@ -432,6 +439,156 @@ object YtmFeature {
             },
         )
     }
+
+    @Composable
+    fun YtmSearchScreen(
+        query: String,
+        onNavigate: (MainRoute) -> Unit = {},
+        modifier: Modifier = Modifier,
+    ) {
+        if (!isAvailable) return
+        val context = LocalContext.current
+        val preferences = remember(context) { YtmPreferences(context) }
+        var searchResult by remember { mutableStateOf<YtmSearchResult?>(null) }
+        var isLoading by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(query) {
+            if (query.isBlank()) {
+                searchResult = null
+                isLoading = false
+                error = null
+                return@LaunchedEffect
+            }
+            isLoading = true
+            error = null
+            val repo = YtmRepository(context)
+            repo.search(query, preferences.countryContent)
+                .onSuccess { result ->
+                    searchResult = result
+                    isLoading = false
+                }
+                .onFailure { e ->
+                    error = "${e.javaClass.simpleName}: ${e.message}"
+                    isLoading = false
+                }
+        }
+
+        LazyColumn(
+            modifier = modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 116.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            when {
+                isLoading -> {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(32.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                strokeWidth = 3.dp,
+                            )
+                        }
+                    }
+                }
+
+                error != null -> {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    ytmString("search_error", "Search failed"),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    error ?: "",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                searchResult != null -> {
+                    val result = searchResult!!
+
+                    if (result.songs.isNotEmpty()) {
+                        item { SectionTitle("${ytmString("songs", "Songs")} (${result.songs.size})") }
+                        items(result.songs.take(10)) { song ->
+                            YtmSongRow(
+                                song = song,
+                                onClick = { onNavigate(MainRoute.YtmPlaylist(song.id)) },
+                            )
+                        }
+                    }
+
+                    if (result.albums.isNotEmpty()) {
+                        item { SectionTitle("${ytmString("albums", "Albums")} (${result.albums.size})") }
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(result.albums.take(10)) { album ->
+                                    YtmAlbumCard(
+                                        album = album,
+                                        onClick = { onNavigate(MainRoute.YtmAlbum(album.browseId ?: album.id)) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (result.artists.isNotEmpty()) {
+                        item { SectionTitle("${ytmString("artists", "Artists")} (${result.artists.size})") }
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(result.artists.take(10)) { artist ->
+                                    YtmArtistCard(
+                                        artist = artist,
+                                        onClick = { onNavigate(MainRoute.YtmArtist(artist.browseId ?: artist.id)) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (result.playlists.isNotEmpty()) {
+                        item { SectionTitle("${ytmString("playlists", "Playlists")} (${result.playlists.size})") }
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(result.playlists.take(10)) { playlist ->
+                                    YtmPlaylistCard(
+                                        playlist = playlist,
+                                        onClick = { onNavigate(MainRoute.YtmPlaylist(playlist.browseId ?: playlist.id)) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (result.songs.isEmpty() && result.albums.isEmpty() && result.artists.isEmpty() && result.playlists.isEmpty()) {
+                        item {
+                            SearchEmpty(ytmString("no_results", "No results found"))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private class YtmPreferences(context: Context) {
@@ -542,27 +699,75 @@ private fun YoutubeHomeScreen(
 ) {
     val context = LocalContext.current
     var homeResult by remember { mutableStateOf<YtmHomeResult?>(null) }
+    var allShelves by remember { mutableStateOf<List<YtmShelf>>(emptyList()) }
+    var continuation by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var isLoadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val preferences = remember(context) { YtmPreferences(context) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
         isLoading = true
         error = null
+        Log.d("YtmHome", "Loading home... country=${preferences.countryContent}")
         val repo = YtmRepository(context)
         repo.getHome(preferences.countryContent)
             .onSuccess { result ->
+                Log.d("YtmHome", "Home loaded: ${result.shelves.size} shelves, cont=${result.continuation?.take(40)}...")
                 homeResult = result
+                allShelves = result.shelves
+                continuation = result.continuation
                 isLoading = false
             }
             .onFailure { e ->
-                error = e.message ?: "Failed to load"
+                Log.e("YtmHome", "Home load failed: ${e.javaClass.simpleName}: ${e.message}", e)
+                error = "${e.javaClass.simpleName}: ${e.message}"
                 isLoading = false
             }
-        repo.close()
+    }
+
+    val scope = rememberCoroutineScope()
+
+    val loadMore = {
+        val token = continuation
+        if (token != null && !isLoadingMore) {
+            isLoadingMore = true
+            Log.d("YtmHome", "Loading more... token=${token.take(40)}...")
+            scope.launch {
+                val repo = YtmRepository(context)
+                repo.getHomeContinuation(token, preferences.countryContent)
+                    .onSuccess { result ->
+                        Log.d("YtmHome", "Loaded more: ${result.shelves.size} new shelves, cont=${result.continuation?.take(40)}...")
+                        allShelves = allShelves + result.shelves
+                        continuation = result.continuation
+                        isLoadingMore = false
+                    }
+                    .onFailure { e ->
+                        Log.e("YtmHome", "Load more failed: ${e.message}")
+                        isLoadingMore = false
+                    }
+            }
+        }
+        Unit
+    }
+
+    val canLoadMore = continuation != null && !isLoadingMore && !isLoading
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val totalItems = listState.layoutInfo.totalItemsCount
+            lastVisible >= totalItems - 3
+        }.collect { shouldLoad ->
+            if (shouldLoad && canLoadMore) {
+                loadMore()
+            }
+        }
     }
 
     LazyColumn(
+        state = listState,
         modifier =
             modifier
                 .fillMaxSize()
@@ -601,7 +806,31 @@ private fun YoutubeHomeScreen(
 
             error != null -> {
                 item {
-                    SearchEmpty(ytmString("home_error", "Failed to load: $error"))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                ytmString("home_error", "Failed to load home"),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                error ?: "",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Check Logcat tag 'YtmRepo' for full request/response details",
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -622,7 +851,7 @@ private fun YoutubeHomeScreen(
                     }
                 }
 
-                result.shelves.forEach { shelf ->
+                allShelves.forEach { shelf ->
                     item { SectionTitle(shelf.title) }
                     item {
                         LazyRow(
@@ -641,7 +870,22 @@ private fun YoutubeHomeScreen(
                     }
                 }
 
-                if (result.shelves.isEmpty() && result.quickPicks.isEmpty()) {
+                if (isLoadingMore) {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(32.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                strokeWidth = 3.dp,
+                            )
+                        }
+                    }
+                }
+
+                if (allShelves.isEmpty() && result.quickPicks.isEmpty()) {
                     item {
                         SearchEmpty(ytmString("home_empty", "No content available. Try signing in."))
                     }
@@ -788,6 +1032,39 @@ private fun YtmPlaylistCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun YtmSongRow(
+    song: YtmSong,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumArt(
+            song.thumbnailUrl?.let { android.net.Uri.parse(it) },
+            Modifier.size(56.dp),
+            RoundedCornerShape(8.dp),
+        )
+        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(
+                song.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                song.artist,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

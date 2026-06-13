@@ -603,6 +603,7 @@ private fun DetailHost(
                 onShowAllAlbums = onShowAllAlbums,
                 onArtistClick = onArtistClick,
                 onAlbumClick = onAlbumClick,
+                onNavigate = onNavigate,
                 modifier = modifier,
             )
         }
@@ -1323,6 +1324,7 @@ private fun SearchScreen(
     onShowAllAlbums: (String) -> Unit,
     onArtistClick: (ArtistGroup) -> Unit,
     onAlbumClick: (AlbumGroup) -> Unit,
+    onNavigate: (MainRoute) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -1403,18 +1405,21 @@ private fun SearchScreen(
             )
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 116.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (youtubeMusicEnabled && selectedSearchTab == 1) {
-                item {
-                    YtmFeature.SearchPlaceholder(normalizedQuery)
-                }
-            } else if (normalizedQuery.isBlank()) {
-                item { EmptyInline(stringResource(R.string.search_hint)) }
-            } else {
+        if (youtubeMusicEnabled && selectedSearchTab == 1) {
+            YtmFeature.YtmSearchScreen(
+                query = normalizedQuery,
+                onNavigate = onNavigate,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 116.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (normalizedQuery.isBlank()) {
+                    item { EmptyInline(stringResource(R.string.search_hint)) }
+                } else {
                 item { SectionTitle("Track (${trackResults.size})") }
                 if (trackResults.isNotEmpty()) {
                     item {
@@ -1513,6 +1518,7 @@ private fun SearchScreen(
                 } else {
                     item { SearchEmpty(stringResource(R.string.no_albums_found)) }
                 }
+            }
             }
         }
     }

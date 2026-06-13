@@ -82,6 +82,7 @@ data class YtmSearchResult(
 data class YtmHomeResult(
     val shelves: List<YtmShelf> = emptyList(),
     val quickPicks: List<YtmSong> = emptyList(),
+    val continuation: String? = null,
 )
 
 data class YtmLibraryResult(

@@ -48,4 +48,10 @@
     <string name="home_empty">No content available. Try signing in.</string>
     <string name="quick_picks">Quick picks</string>
     <string name="detail_placeholder">Detailed view coming soon.</string>
+    <string name="search_error">Search failed</string>
+    <string name="no_results">No results found</string>
+    <string name="songs">Songs</string>
+    <string name="albums">Albums</string>
+    <string name="artists">Artists</string>
+    <string name="playlists">Playlists</string>
 </resources>
