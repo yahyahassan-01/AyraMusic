@@ -98,7 +98,9 @@ class MusicPlaybackService : MediaSessionService() {
                 repeatMode = preferences.loadRepeatMode()
             }
         } else {
-            ExoPlayer.Builder(this).build().apply {
+            ExoPlayer.Builder(this)
+                .setMediaSourceFactory(me.ayra.music.ytm.createYtmMediaSourceFactory(this))
+                .build().apply {
                 setAudioAttributes(musicAudioAttributes(), true)
                 setPlaybackSpeed(preferences.loadPlaybackSpeed())
                 shuffleModeEnabled = preferences.loadShuffleEnabled()

@@ -170,6 +170,8 @@ dependencies {
     implementation(libs.ktor.client.android)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.haze)
+    implementation(libs.okhttp)
     ksp(libs.androidx.room.compiler)
     add("debugVGMImplementation", project(":vgmstream-core"))
     add("debugVGMImplementation", project(":vgmstream-media3"))
@@ -186,4 +188,8 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+configurations.all {
+    exclude(group = "com.google.protobuf", module = "protobuf-java")
 }

@@ -5,10 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.util.Log
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -26,12 +27,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.ayra.music.util.AppEvents
-import org.json.JSONObject
 
 class YtmLoginActivity : ComponentActivity() {
     private var pageFinished by mutableStateOf(false)
     private var accountSaved = false
+    private var redirectedToMusic = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,11 +56,9 @@ class YtmLoginActivity : ComponentActivity() {
                         factory = { context ->
                             CookieManager.getInstance().apply { setAcceptCookie(true) }
                             WebView(context).apply {
-                                addJavascriptInterface(AccountBridge(), ACCOUNT_BRIDGE)
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
-                                settings.userAgentString =
-                                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                                settings.userAgentString = YtmRepository.USER_AGENT
                                 webViewClient =
                                     object : WebViewClient() {
                                         override fun onPageStarted(
@@ -63,7 +66,28 @@ class YtmLoginActivity : ComponentActivity() {
                                             url: String?,
                                             favicon: Bitmap?,
                                         ) {
-                                            pageFinished = false
+                                            if (url != null && url.startsWith(LOGIN_URL_PREFIX) && !redirectedToMusic) {
+                                                redirectedToMusic = true
+                                                view?.post { view.loadUrl(MUSIC_URL) }
+                                            }
+                                        }
+
+                                        override fun shouldInterceptRequest(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                        ): WebResourceResponse? = super.shouldInterceptRequest(view, request)
+
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                        ): Boolean {
+                                            val url = request?.url?.toString() ?: return false
+                                            if (url.startsWith(LOGIN_URL_PREFIX) && !redirectedToMusic) {
+                                                redirectedToMusic = true
+                                                view?.loadUrl(MUSIC_URL)
+                                                return true
+                                            }
+                                            return false
                                         }
 
                                         override fun onPageFinished(
@@ -71,15 +95,10 @@ class YtmLoginActivity : ComponentActivity() {
                                             url: String?,
                                         ) {
                                             pageFinished = true
-                                            if (url != null && isLoginComplete(url)) {
-                                                extractAccountAndFinish(view)
+                                            if (url != null && url.startsWith(MUSIC_URL)) {
+                                                tryFinishWithCookie()
                                             }
                                         }
-
-                                        override fun shouldOverrideUrlLoading(
-                                            view: WebView?,
-                                            request: WebResourceRequest?,
-                                        ): Boolean = false
                                     }
                                 webChromeClient = WebChromeClient()
                                 loadUrl(LOGIN_URL)
@@ -92,120 +111,67 @@ class YtmLoginActivity : ComponentActivity() {
         }
     }
 
-    private fun isLoginComplete(url: String): Boolean =
-        url.startsWith("https://music.youtube.com")
-
-    private fun extractAccountAndFinish(webView: WebView?) {
-        if (accountSaved || webView == null) return
-        webView.evaluateJavascript(ACCOUNT_SCRIPT, null)
-    }
-
-    private inner class AccountBridge {
-        @JavascriptInterface
-        fun submit(payload: String) {
-            runOnUiThread { saveAccountAndFinish(payload) }
-        }
-    }
-
-    private fun saveAccountAndFinish(payload: String) {
+    private fun tryFinishWithCookie() {
         if (accountSaved) return
-        val metadata = runCatching { JSONObject(payload) }.getOrElse { JSONObject() }
-        val cookieManager = CookieManager.getInstance()
+        val cookie = CookieManager.getInstance().getCookie(MUSIC_URL) ?: return
+        if (cookie.isBlank()) return
+        accountSaved = true
+
         val fullCookie =
             listOfNotNull(
-                cookieManager.getCookie("https://music.youtube.com"),
-                cookieManager.getCookie("https://accounts.google.com"),
+                cookie,
+                CookieManager.getInstance().getCookie("https://accounts.google.com"),
             ).flatMap { it.split(";") }
                 .map(String::trim)
                 .filter(String::isNotBlank)
                 .distinctBy { it.substringBefore("=") }
                 .joinToString("; ")
+
         if (fullCookie.isBlank()) return
 
-        val name = metadata.optString("name").ifBlank { "YouTube User" }
-        val email = metadata.optString("email").ifBlank { name }
-        val thumbnailUrl = metadata.optString("thumbnailUrl").ifBlank { null }
+        CoroutineScope(Dispatchers.IO).launch {
+            val repo = YtmRepository(applicationContext)
+            val accountInfo = repo.refreshAccount(fullCookie)
+            repo.close()
 
-        val account =
-            YoutubeMusicAccount(
-                name = name,
-                email = email,
-                thumbnailUrl = thumbnailUrl,
-                cookie = fullCookie,
-                selected = true,
-            )
+            val name = accountInfo?.name.orEmpty().ifBlank { "YouTube User" }
+            val email = accountInfo?.email.orEmpty().ifBlank { name }
+            val thumbnailUrl = accountInfo?.thumbnailUrl
 
-        val repo = YtmAccountRepository(applicationContext)
-        val existing = repo.loadAccounts()
-        existing.forEach { repo.removeAccount(it.email) }
-        repo.addAccount(account)
-        accountSaved = true
-        AppEvents.youtubeAccountChanged(Unit)
+            val account =
+                YoutubeMusicAccount(
+                    name = name,
+                    email = email,
+                    thumbnailUrl = thumbnailUrl,
+                    cookie = fullCookie,
+                    selected = true,
+                )
 
-        val resultIntent =
-            Intent().apply {
-                putExtra(EXTRA_ACCOUNT_NAME, account.name)
-                putExtra(EXTRA_ACCOUNT_EMAIL, account.email)
+            val accountRepo = YtmAccountRepository(applicationContext)
+            val existing = accountRepo.loadAccounts()
+            existing.forEach { accountRepo.removeAccount(it.email) }
+            accountRepo.addAccount(account)
+
+            withContext(Dispatchers.Main) {
+                AppEvents.youtubeAccountChanged(Unit)
+                val resultIntent =
+                    Intent().apply {
+                        putExtra(EXTRA_ACCOUNT_NAME, account.name)
+                        putExtra(EXTRA_ACCOUNT_EMAIL, account.email)
+                    }
+                setResult(RESULT_OK, resultIntent)
+                finish()
             }
-        setResult(RESULT_OK, resultIntent)
-        finish()
+        }
     }
 
     companion object {
+        private const val TAG = "YTM_LOGIN"
         const val LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https://music.youtube.com"
         const val EXTRA_ACCOUNT_NAME = "account_name"
         const val EXTRA_ACCOUNT_EMAIL = "account_email"
-        private const val ACCOUNT_BRIDGE = "AyraAccount"
-        private val ACCOUNT_SCRIPT =
-            """
-            (() => {
-              const find = (value, key) => {
-                if (!value || typeof value !== 'object') return null;
-                if (Object.prototype.hasOwnProperty.call(value, key)) return value[key];
-                for (const child of Object.values(value)) {
-                  const found = find(child, key);
-                  if (found != null) return found;
-                }
-                return null;
-              };
-              const text = value => {
-                if (typeof value === 'string') return value;
-                if (!value || typeof value !== 'object') return '';
-                if (value.simpleText) return value.simpleText;
-                if (value.content) return value.content;
-                if (Array.isArray(value.runs)) return value.runs.map(run => run.text || '').join('');
-                return '';
-              };
-              const image = value => {
-                if (!value || typeof value !== 'object') return '';
-                const thumbnails = value.thumbnails || find(value, 'thumbnails');
-                if (Array.isArray(thumbnails) && thumbnails.length) return thumbnails[thumbnails.length - 1].url || '';
-                return value.url || '';
-              };
-              const submit = data => window.AyraAccount.submit(JSON.stringify(data));
-              const fallback = () => submit({
-                name: document.querySelector('[aria-label*="Account"]')?.getAttribute('aria-label') || '',
-                email: '',
-                thumbnailUrl: document.querySelector('img[src*="googleusercontent"]')?.src || ''
-              });
-              try {
-                const config = window.ytcfg;
-                const apiKey = config?.get('INNERTUBE_API_KEY');
-                const context = config?.get('INNERTUBE_CONTEXT');
-                if (!apiKey || !context) { fallback(); return; }
-                fetch('/youtubei/v1/account/account_menu?prettyPrint=false&key=' + encodeURIComponent(apiKey), {
-                  method: 'POST',
-                  credentials: 'include',
-                  headers: {'Content-Type': 'application/json'},
-                  body: JSON.stringify({context})
-                }).then(response => response.json()).then(data => submit({
-                  name: text(find(data, 'accountName')),
-                  email: text(find(data, 'email')),
-                  thumbnailUrl: image(find(data, 'accountPhoto')) || image(find(data, 'avatar'))
-                })).catch(fallback);
-              } catch (_) { fallback(); }
-            })();
-            """.trimIndent()
+        private const val LOGIN_URL_PREFIX = "https://myaccount.google.com/"
+        private const val MUSIC_URL = "https://music.youtube.com/"
 
         fun start(context: Context) {
             context.startActivity(Intent(context, YtmLoginActivity::class.java))

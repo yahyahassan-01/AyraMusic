@@ -31,7 +31,11 @@ class HybridPlayer(
     private val applicationHandler = Handler(looper)
     private val preferences = MusicPreferences(appContext)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val exoPlayer = ExoPlayer.Builder(appContext).setLooper(looper).build()
+    private val exoPlayer =
+        ExoPlayer.Builder(appContext)
+            .setLooper(looper)
+            .setMediaSourceFactory(me.ayra.music.ytm.createYtmMediaSourceFactory(appContext))
+            .build()
     private val vgmPlayer: Player? = createVgmPlayer(looper)
     private val stateLock = Any()
     private val settingsListener =

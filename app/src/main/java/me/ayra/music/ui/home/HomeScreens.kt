@@ -148,6 +148,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 import me.ayra.music.AlbumGroup
 import me.ayra.music.ArtistGroup
@@ -356,6 +358,7 @@ fun MainScreen(
     var usePopTransition by remember { mutableStateOf(false) }
     var trackMenuTrack by remember { mutableStateOf<Track?>(null) }
     var deleteMenuTrack by remember { mutableStateOf<Track?>(null) }
+    val navigationHazeState = rememberHazeState()
 
     fun navigate(route: MainRoute) {
         usePopTransition = false
@@ -416,7 +419,7 @@ fun MainScreen(
                             onTrackMenu = { trackMenuTrack = it },
                             initialTabIndex = initialTabIndex,
                             onTabSelected = onTabSelected,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().hazeSource(navigationHazeState),
                         )
                     }
                 }
@@ -475,9 +478,10 @@ fun MainScreen(
                             onPlaylistEditModeChanged = onPlaylistEditModeChanged,
                             onTrackMenu = { trackMenuTrack = it },
                             youtubeMusicEnabled = youtubeMusicEnabled,
+                            fancyBackgroundEnabled = fancyBackgroundEnabled,
                             onNavigate = { navigate(it) },
                             onYtmTrackClick = onYtmTrackClick,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().hazeSource(navigationHazeState),
                         )
                     }
                 }
@@ -489,11 +493,10 @@ fun MainScreen(
                         usePopTransition = false
                         navigator.replaceRoot(route)
                     },
+                    hazeState = navigationHazeState,
                     modifier =
                         Modifier
-                            .align(Alignment.BottomCenter)
-                            .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                            .align(Alignment.BottomCenter),
                 )
             }
             trackMenuTrack?.let { track ->
@@ -574,6 +577,7 @@ private fun DetailHost(
     onPlaylistEditModeChanged: (Boolean) -> Unit,
     onTrackMenu: (Track) -> Unit,
     youtubeMusicEnabled: Boolean,
+    fancyBackgroundEnabled: Boolean,
     onNavigate: (MainRoute) -> Unit = {},
     onYtmTrackClick: (me.ayra.music.ytm.YtmSong, List<me.ayra.music.ytm.YtmSong>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -584,13 +588,15 @@ private fun DetailHost(
         }
 
         MainRoute.Youtube,
-        MainRoute.YoutubeLibrary -> {
+        MainRoute.YoutubeLibrary,
+        -> {
             YtmFeature.RouteHost(
                 route = route,
                 library = library,
                 onSettings = onSettings,
                 onNavigate = onNavigate,
                 onYtmTrackClick = onYtmTrackClick,
+                fancyBackgroundEnabled = fancyBackgroundEnabled,
                 modifier = modifier,
             )
         }
@@ -847,7 +853,8 @@ private fun DetailHost(
 
         is MainRoute.YtmArtist,
         is MainRoute.YtmAlbum,
-        is MainRoute.YtmPlaylist -> {
+        is MainRoute.YtmPlaylist,
+        -> {
             me.ayra.music.ytm.YtmDetailPlaceholder(
                 route = route,
                 onBack = onBack,
@@ -1425,105 +1432,105 @@ private fun SearchScreen(
                 if (normalizedQuery.isBlank()) {
                     item { EmptyInline(stringResource(R.string.search_hint)) }
                 } else {
-                item { SectionTitle("Track (${trackResults.size})") }
-                if (trackResults.isNotEmpty()) {
-                    item {
-                        SearchPanel {
-                            trackResults.take(4).forEachIndexed { index, track ->
-                                TrackRow(
-                                    track = track,
-                                    onClick = { onTrackClick(track, trackResults) },
-                                    currentTrackId = currentTrackId,
-                                    onMenuClick = { onTrackMenu(track) },
-                                )
-                                if (index != trackResults.take(4).lastIndex) SearchDivider()
-                            }
-                            if (trackResults.size > 4) {
-                                SearchDivider()
-                                Text(
-                                    stringResource(R.string.show_all),
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onShowAllTracks(normalizedQuery) }
-                                            .padding(vertical = 12.dp),
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                    item { SectionTitle("Track (${trackResults.size})") }
+                    if (trackResults.isNotEmpty()) {
+                        item {
+                            SearchPanel {
+                                trackResults.take(4).forEachIndexed { index, track ->
+                                    TrackRow(
+                                        track = track,
+                                        onClick = { onTrackClick(track, trackResults) },
+                                        currentTrackId = currentTrackId,
+                                        onMenuClick = { onTrackMenu(track) },
+                                    )
+                                    if (index != trackResults.take(4).lastIndex) SearchDivider()
+                                }
+                                if (trackResults.size > 4) {
+                                    SearchDivider()
+                                    Text(
+                                        stringResource(R.string.show_all),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onShowAllTracks(normalizedQuery) }
+                                                .padding(vertical = 12.dp),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        item { SearchEmpty(stringResource(R.string.no_tracks_found)) }
                     }
-                } else {
-                    item { SearchEmpty(stringResource(R.string.no_tracks_found)) }
-                }
 
-                item { SectionTitle("Artist (${artistResults.size})") }
-                if (artistResults.isNotEmpty()) {
-                    item {
-                        SearchPanel {
-                            artistResults.take(4).forEachIndexed { index, artist ->
-                                MediaGroupRow(
-                                    artwork = artist.tracks.firstOrNull()?.albumArtUri,
-                                    title = artist.name,
-                                    subtitle = "${artist.albums} albums ${artist.tracks.size} tracks",
-                                    onClick = { onArtistClick(artist) },
-                                )
-                                if (index != artistResults.take(4).lastIndex) SearchDivider()
-                            }
-                            if (artistResults.size > 4) {
-                                SearchDivider()
-                                Text(
-                                    stringResource(R.string.show_all),
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onShowAllArtists(normalizedQuery) }
-                                            .padding(vertical = 12.dp),
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                    item { SectionTitle("Artist (${artistResults.size})") }
+                    if (artistResults.isNotEmpty()) {
+                        item {
+                            SearchPanel {
+                                artistResults.take(4).forEachIndexed { index, artist ->
+                                    MediaGroupRow(
+                                        artwork = artist.tracks.firstOrNull()?.albumArtUri,
+                                        title = artist.name,
+                                        subtitle = "${artist.albums} albums ${artist.tracks.size} tracks",
+                                        onClick = { onArtistClick(artist) },
+                                    )
+                                    if (index != artistResults.take(4).lastIndex) SearchDivider()
+                                }
+                                if (artistResults.size > 4) {
+                                    SearchDivider()
+                                    Text(
+                                        stringResource(R.string.show_all),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onShowAllArtists(normalizedQuery) }
+                                                .padding(vertical = 12.dp),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        item { SearchEmpty(stringResource(R.string.no_artists_found)) }
                     }
-                } else {
-                    item { SearchEmpty(stringResource(R.string.no_artists_found)) }
-                }
 
-                item { SectionTitle("Album (${albumResults.size})") }
-                if (albumResults.isNotEmpty()) {
-                    item {
-                        SearchPanel {
-                            albumResults.take(4).forEachIndexed { index, album ->
-                                MediaGroupRow(
-                                    artwork = album.tracks.firstOrNull()?.albumArtUri,
-                                    title = album.title,
-                                    subtitle = album.artist,
-                                    onClick = { onAlbumClick(album) },
-                                )
-                                if (index != albumResults.take(4).lastIndex) SearchDivider()
-                            }
-                            if (albumResults.size > 4) {
-                                SearchDivider()
-                                Text(
-                                    stringResource(R.string.show_all),
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onShowAllAlbums(normalizedQuery) }
-                                            .padding(vertical = 12.dp),
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                    item { SectionTitle("Album (${albumResults.size})") }
+                    if (albumResults.isNotEmpty()) {
+                        item {
+                            SearchPanel {
+                                albumResults.take(4).forEachIndexed { index, album ->
+                                    MediaGroupRow(
+                                        artwork = album.tracks.firstOrNull()?.albumArtUri,
+                                        title = album.title,
+                                        subtitle = album.artist,
+                                        onClick = { onAlbumClick(album) },
+                                    )
+                                    if (index != albumResults.take(4).lastIndex) SearchDivider()
+                                }
+                                if (albumResults.size > 4) {
+                                    SearchDivider()
+                                    Text(
+                                        stringResource(R.string.show_all),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onShowAllAlbums(normalizedQuery) }
+                                                .padding(vertical = 12.dp),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        item { SearchEmpty(stringResource(R.string.no_albums_found)) }
                     }
-                } else {
-                    item { SearchEmpty(stringResource(R.string.no_albums_found)) }
                 }
-            }
             }
         }
     }
@@ -4101,11 +4108,12 @@ private fun ArtistDetailScreen(
                     color = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
                 ) {
                     Text(
-                        text = stringResource(
-                            R.string.tab_count,
-                            stringResource(tab.labelRes),
-                            if (tab == ArtistDetailTab.Track) artistTracks.size else artistAlbums.size,
-                        ),
+                        text =
+                            stringResource(
+                                R.string.tab_count,
+                                stringResource(tab.labelRes),
+                                if (tab == ArtistDetailTab.Track) artistTracks.size else artistAlbums.size,
+                            ),
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 15.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

@@ -165,6 +165,7 @@ import me.ayra.music.lyrics.LyricsRenderer
 import me.ayra.music.lyrics.LyricsRepository
 import me.ayra.music.lyrics.LyricsSearchResult
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.ytm.YtmFeature
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.util.Collections
@@ -242,7 +243,7 @@ fun AlbumArt(
                     .Builder(context)
                     .data(artwork)
                     .size(1200)
-                    .memoryCacheKey("${artwork}:player-cover-hq")
+                    .memoryCacheKey("$artwork:player-cover-hq")
                     .build()
             } else {
                 artwork
@@ -348,7 +349,11 @@ fun PlayerSheet(
         }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val navigationBarBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        val navigationBarBottom = if (!YtmFeature.isEnabled(context)) {
+            with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        } else {
+            0.dp
+        }
         val floatingMiniPlayer = miniPlayerStyle != MusicPreferences.MINI_PLAYER_STYLE_FILLED
         val collapsedOffsetPx =
             with(density) {
@@ -2316,7 +2321,7 @@ private fun PlayerChannelOutputDialog(
 
 private suspend fun loadTrackSeedColor(
     context: Context,
-    artwork: Uri,
+    artwork: Uri?,
     trackUri: Uri,
 ): Int? {
     val cacheKey = "$artwork|$trackUri"
@@ -2326,7 +2331,7 @@ private suspend fun loadTrackSeedColor(
 
     val seedColor =
         withContext(Dispatchers.IO) {
-            loadSeedColorWithCoil(context, artwork)
+            artwork?.let { loadSeedColorWithCoil(context, it) }
                 ?: loadSeedColorWithCoil(context, trackUri)
                 ?: loadEmbeddedSeedColor(context, trackUri)
         }

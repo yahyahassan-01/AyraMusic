@@ -2,9 +2,18 @@ package me.ayra.music.ytm
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -47,10 +56,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -65,6 +76,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import me.ayra.music.BuildConfig
 import me.ayra.music.LibraryState
 import me.ayra.music.PlaylistGroup
@@ -72,9 +92,6 @@ import me.ayra.music.R
 import me.ayra.music.ui.navigation.MainRoute
 import me.ayra.music.ui.player.AlbumArt
 import me.ayra.music.util.AppEvents
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 object YtmFeature {
     const val QUALITY_AUTO = "Auto"
@@ -280,67 +297,79 @@ object YtmFeature {
                 )
             }
 
-            YtmSettingsDialog.Country -> SingleChoiceDialog(
-                title = ytmString("country_content", "Country Content"),
-                options = countryOptions,
-                selectedValue = countryContent,
-                onDismiss = { dialog = null },
-                onSelect = {
-                    countryContent = it.value
-                    preferences.countryContent = it.value
-                    dialog = null
-                },
-            )
+            YtmSettingsDialog.Country -> {
+                SingleChoiceDialog(
+                    title = ytmString("country_content", "Country Content"),
+                    options = countryOptions,
+                    selectedValue = countryContent,
+                    onDismiss = { dialog = null },
+                    onSelect = {
+                        countryContent = it.value
+                        preferences.countryContent = it.value
+                        dialog = null
+                    },
+                )
+            }
 
-            YtmSettingsDialog.Quality -> SingleChoiceDialog(
-                title = ytmString("quality", "Quality"),
-                options = qualityOptions,
-                selectedValue = quality,
-                onDismiss = { dialog = null },
-                onSelect = {
-                    quality = it.value
-                    preferences.quality = it.value
-                    dialog = null
-                },
-            )
+            YtmSettingsDialog.Quality -> {
+                SingleChoiceDialog(
+                    title = ytmString("quality", "Quality"),
+                    options = qualityOptions,
+                    selectedValue = quality,
+                    onDismiss = { dialog = null },
+                    onSelect = {
+                        quality = it.value
+                        preferences.quality = it.value
+                        dialog = null
+                    },
+                )
+            }
 
-            YtmSettingsDialog.DownloadQuality -> SingleChoiceDialog(
-                title = ytmString("download_quality", "Download Quality"),
-                options = qualityOptions,
-                selectedValue = downloadQuality,
-                onDismiss = { dialog = null },
-                onSelect = {
-                    downloadQuality = it.value
-                    preferences.downloadQuality = it.value
-                    dialog = null
-                },
-            )
+            YtmSettingsDialog.DownloadQuality -> {
+                SingleChoiceDialog(
+                    title = ytmString("download_quality", "Download Quality"),
+                    options = qualityOptions,
+                    selectedValue = downloadQuality,
+                    onDismiss = { dialog = null },
+                    onSelect = {
+                        downloadQuality = it.value
+                        preferences.downloadQuality = it.value
+                        dialog = null
+                    },
+                )
+            }
 
-            YtmSettingsDialog.VideoQuality -> SingleChoiceDialog(
-                title = ytmString("video_quality", "Video Quality"),
-                options = videoQualityOptions,
-                selectedValue = videoQuality,
-                onDismiss = { dialog = null },
-                onSelect = {
-                    videoQuality = it.value
-                    preferences.videoQuality = it.value
-                    dialog = null
-                },
-            )
+            YtmSettingsDialog.VideoQuality -> {
+                SingleChoiceDialog(
+                    title = ytmString("video_quality", "Video Quality"),
+                    options = videoQualityOptions,
+                    selectedValue = videoQuality,
+                    onDismiss = { dialog = null },
+                    onSelect = {
+                        videoQuality = it.value
+                        preferences.videoQuality = it.value
+                        dialog = null
+                    },
+                )
+            }
 
-            YtmSettingsDialog.DownloadVideoQuality -> SingleChoiceDialog(
-                title = ytmString("download_video_quality", "Download Video Quality"),
-                options = videoQualityOptions,
-                selectedValue = downloadVideoQuality,
-                onDismiss = { dialog = null },
-                onSelect = {
-                    downloadVideoQuality = it.value
-                    preferences.downloadVideoQuality = it.value
-                    dialog = null
-                },
-            )
+            YtmSettingsDialog.DownloadVideoQuality -> {
+                SingleChoiceDialog(
+                    title = ytmString("download_video_quality", "Download Video Quality"),
+                    options = videoQualityOptions,
+                    selectedValue = downloadVideoQuality,
+                    onDismiss = { dialog = null },
+                    onSelect = {
+                        downloadVideoQuality = it.value
+                        preferences.downloadVideoQuality = it.value
+                        dialog = null
+                    },
+                )
+            }
 
-            null -> Unit
+            null -> {
+                Unit
+            }
         }
     }
 
@@ -353,13 +382,33 @@ object YtmFeature {
         onSettings: () -> Unit,
         onNavigate: (MainRoute) -> Unit = {},
         onYtmTrackClick: (YtmSong, List<YtmSong>) -> Unit = { _, _ -> },
+        fancyBackgroundEnabled: Boolean = false,
         modifier: Modifier,
     ) {
         if (!isAvailable) return
         when (route) {
-            MainRoute.Youtube -> YoutubeHomeScreen(onSettings = onSettings, onNavigate = onNavigate, onYtmTrackClick = onYtmTrackClick, modifier = modifier)
-            MainRoute.YoutubeLibrary -> YoutubeLibraryScreen(library = library, onNavigate = onNavigate, modifier = modifier)
-            else -> Unit
+            MainRoute.Youtube -> {
+                YoutubeHomeScreen(
+                    onSettings = onSettings,
+                    onNavigate = onNavigate,
+                    onYtmTrackClick = onYtmTrackClick,
+                    fancyBackgroundEnabled = fancyBackgroundEnabled,
+                    modifier = modifier,
+                )
+            }
+
+            MainRoute.YoutubeLibrary -> {
+                YoutubeLibraryScreen(
+                    library = library,
+                    onNavigate = onNavigate,
+                    fancyBackgroundEnabled = fancyBackgroundEnabled,
+                    modifier = modifier,
+                )
+            }
+
+            else -> {
+                Unit
+            }
         }
     }
 
@@ -367,6 +416,7 @@ object YtmFeature {
     fun BottomNavigation(
         currentRoute: MainRoute,
         onRouteSelected: (MainRoute) -> Unit,
+        hazeState: HazeState,
         modifier: Modifier,
     ) {
         if (!isAvailable) return
@@ -378,14 +428,26 @@ object YtmFeature {
                 NavItem(MainRoute.Search, stringResource(R.string.search), Icons.Filled.Search),
             )
         Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .hazeEffect(
+                        state = hazeState,
+                        style = navigationHazeStyle(),
+                    ),
+            shape =
+                RoundedCornerShape(
+                    topStart = 28.dp,
+                    topEnd = 28.dp,
+                ),
+            color = Color.Transparent,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEach { item ->
@@ -395,8 +457,7 @@ object YtmFeature {
                             Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(18.dp))
-                                .clickable { onRouteSelected(item.route) }
-                                .padding(vertical = 8.dp),
+                                .clickable { onRouteSelected(item.route) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(
@@ -477,12 +538,12 @@ object YtmFeature {
             isLoading = true
             error = null
             val repo = YtmRepository(context)
-            repo.search(query, preferences.countryContent)
+            repo
+                .search(query, preferences.countryContent)
                 .onSuccess { result ->
                     searchResult = result
                     isLoading = false
-                }
-                .onFailure { e ->
+                }.onFailure { e ->
                     error = "${e.javaClass.simpleName}: ${e.message}"
                     isLoading = false
                 }
@@ -605,7 +666,9 @@ object YtmFeature {
     }
 }
 
-private class YtmPreferences(context: Context) {
+private class YtmPreferences(
+    context: Context,
+) {
     private val preferences = context.getSharedPreferences("music_preferences", Context.MODE_PRIVATE)
 
     var enabled: Boolean
@@ -705,37 +768,93 @@ private data class NavItem(
     val icon: ImageVector,
 )
 
+private data class YtmHomeCacheEntry(
+    val result: YtmHomeResult,
+    val shelves: List<YtmShelf>,
+    val continuation: String?,
+)
+
+private object YtmHomeCache {
+    private val entries = mutableMapOf<String, YtmHomeCacheEntry>()
+
+    fun get(key: String): YtmHomeCacheEntry? = entries[key]
+
+    fun put(
+        key: String,
+        entry: YtmHomeCacheEntry,
+    ) {
+        entries[key] = entry
+    }
+}
+
+@Composable
+private fun navigationHazeStyle(progress: Float = 1f): HazeStyle =
+    HazeStyle(
+        backgroundColor = MaterialTheme.colorScheme.surface.copy(alpha = progress),
+        blurRadius = 24.dp * progress,
+        tint = HazeTint(MaterialTheme.colorScheme.surface.copy(alpha = 0.42f * progress)),
+    )
+
 @Composable
 private fun YoutubeHomeScreen(
     onSettings: () -> Unit,
     onNavigate: (MainRoute) -> Unit = {},
     onYtmTrackClick: (YtmSong, List<YtmSong>) -> Unit = { _, _ -> },
+    fancyBackgroundEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var homeResult by remember { mutableStateOf<YtmHomeResult?>(null) }
-    var allShelves by remember { mutableStateOf<List<YtmShelf>>(emptyList()) }
-    var continuation by remember { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var isLoadingMore by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val accountRepository = remember(context) { YtmAccountRepository(context) }
+    var selectedAccount by remember { mutableStateOf(accountRepository.getSelectedAccount()) }
     val preferences = remember(context) { YtmPreferences(context) }
+    val cacheKey = "${preferences.countryContent}:${selectedAccount?.email.orEmpty()}"
+    val cachedHome = remember(cacheKey) { YtmHomeCache.get(cacheKey) }
+    var homeResult by remember(cacheKey) { mutableStateOf(cachedHome?.result) }
+    var allShelves by remember(cacheKey) { mutableStateOf(cachedHome?.shelves.orEmpty()) }
+    var continuation by remember(cacheKey) { mutableStateOf(cachedHome?.continuation) }
+    var isLoading by remember(cacheKey) { mutableStateOf(cachedHome == null) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var error by remember(cacheKey) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val headerHazeState = rememberHazeState()
+    var headerVisible by rememberSaveable { mutableStateOf(true) }
+    val headerHazeTarget by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 96f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = headerHazeTarget,
+        animationSpec = tween(220),
+        label = "ytm-header-haze",
+    )
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(accountRepository) {
+        val observer: (Unit) -> Unit = { selectedAccount = accountRepository.getSelectedAccount() }
+        AppEvents.youtubeAccountChanged += observer
+        onDispose { AppEvents.youtubeAccountChanged -= observer }
+    }
+
+    LaunchedEffect(cacheKey) {
+        if (YtmHomeCache.get(cacheKey) != null) return@LaunchedEffect
         isLoading = true
         error = null
         Log.d("YtmHome", "Loading home... country=${preferences.countryContent}")
         val repo = YtmRepository(context)
-        repo.getHome(preferences.countryContent)
+        repo
+            .getHome(preferences.countryContent)
             .onSuccess { result ->
                 Log.d("YtmHome", "Home loaded: ${result.shelves.size} shelves, cont=${result.continuation?.take(40)}...")
                 homeResult = result
                 allShelves = result.shelves
                 continuation = result.continuation
+                YtmHomeCache.put(cacheKey, YtmHomeCacheEntry(result, result.shelves, result.continuation))
                 isLoading = false
-            }
-            .onFailure { e ->
+            }.onFailure { e ->
                 Log.e("YtmHome", "Home load failed: ${e.javaClass.simpleName}: ${e.message}", e)
                 error = "${e.javaClass.simpleName}: ${e.message}"
                 isLoading = false
@@ -751,14 +870,20 @@ private fun YoutubeHomeScreen(
             Log.d("YtmHome", "Loading more... token=${token.take(40)}...")
             scope.launch {
                 val repo = YtmRepository(context)
-                repo.getHomeContinuation(token, preferences.countryContent)
+                repo
+                    .getHomeContinuation(token, preferences.countryContent)
                     .onSuccess { result ->
                         Log.d("YtmHome", "Loaded more: ${result.shelves.size} new shelves, cont=${result.continuation?.take(40)}...")
                         allShelves = allShelves + result.shelves
                         continuation = result.continuation
+                        homeResult?.let { cachedResult ->
+                            YtmHomeCache.put(
+                                cacheKey,
+                                YtmHomeCacheEntry(cachedResult, allShelves, result.continuation),
+                            )
+                        }
                         isLoadingMore = false
-                    }
-                    .onFailure { e ->
+                    }.onFailure { e ->
                         Log.e("YtmHome", "Load more failed: ${e.message}")
                         isLoadingMore = false
                     }
@@ -769,9 +894,31 @@ private fun YoutubeHomeScreen(
 
     val canLoadMore = continuation != null && !isLoadingMore && !isLoading
 
+    LaunchedEffect(listState) {
+        var previousIndex = listState.firstVisibleItemIndex
+        var previousOffset = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                val scrollingDown = index > previousIndex || (index == previousIndex && offset > previousOffset + 8)
+                val scrollingUp = index < previousIndex || (index == previousIndex && offset < previousOffset - 8)
+                headerVisible =
+                    when {
+                        index == 0 && offset < 24 -> true
+                        scrollingDown -> false
+                        scrollingUp -> true
+                        else -> headerVisible
+                    }
+                previousIndex = index
+                previousOffset = offset
+            }
+    }
+
     LaunchedEffect(listState, continuation, isLoadingMore, isLoading) {
         snapshotFlow {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val lastVisible =
+                listState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: 0
             val totalItems = listState.layoutInfo.totalItemsCount
             lastVisible >= totalItems - 3
         }.collect { shouldLoad ->
@@ -781,129 +928,350 @@ private fun YoutubeHomeScreen(
         }
     }
 
-    LazyColumn(
-        state = listState,
+    Box(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 180.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+                .background(if (fancyBackgroundEnabled) Color.Transparent else MaterialTheme.colorScheme.background),
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = ytmString("youtube", "Online"),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onSettings) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.settings), tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-
-        when {
-            isLoading -> {
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text(ytmString("loading_home", "Loading home..."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-
-            error != null -> {
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                ytmString("home_error", "Failed to load home"),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                error ?: "",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Check Logcat tag 'YtmRepo' for full request/response details",
-                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().hazeSource(headerHazeState),
+            contentPadding = PaddingValues(start = 20.dp, top = 88.dp, end = 20.dp, bottom = 180.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            when {
+                isLoading -> {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(12.dp))
+                            Text(ytmString("loading_home", "Loading home..."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-            }
 
-            homeResult != null -> {
-                val result = homeResult!!
-                if (result.quickPicks.isNotEmpty()) {
-                    item { SectionTitle(ytmString("quick_picks", "Quick picks")) }
+                error != null -> {
                     item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 0.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
                         ) {
-                            items(result.quickPicks.size) { index ->
-                                val song = result.quickPicks[index]
-                                YtmSongCard(song = song, onClick = { onYtmTrackClick(song, result.quickPicks) })
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    ytmString("home_error", "Failed to load home"),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    error ?: "",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "Check Logcat tag 'YtmRepo' for full request/response details",
+                                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                             }
                         }
                     }
                 }
 
-                allShelves.forEach { shelf ->
-                    val shelfSongs = shelf.items.filterIsInstance<YtmItem.Song>().map { it.song }
-                    item { SectionTitle(shelf.title) }
-                    item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 0.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(shelf.items.size) { index ->
-                                when (val item = shelf.items[index]) {
-                                    is YtmItem.Song -> YtmSongCard(song = item.song, onClick = { onYtmTrackClick(item.song, shelfSongs) })
-                                    is YtmItem.Album -> YtmAlbumCard(album = item.album, onClick = { onNavigate(MainRoute.YtmAlbum(item.album.browseId ?: item.album.id)) })
-                                    is YtmItem.Artist -> YtmArtistCard(artist = item.artist, onClick = { onNavigate(MainRoute.YtmArtist(item.artist.browseId ?: item.artist.id)) })
-                                    is YtmItem.Playlist -> YtmPlaylistCard(playlist = item.playlist, onClick = { onNavigate(MainRoute.YtmPlaylist(item.playlist.browseId ?: item.playlist.id)) })
+                homeResult != null -> {
+                    val result = homeResult!!
+                    if (result.quickPicks.isNotEmpty()) {
+                        item { SectionTitle(ytmString("quick_picks", "Quick picks")) }
+                        item {
+                            QuickPicksShelf(result.quickPicks, onYtmTrackClick)
+                        }
+                    }
+
+                    allShelves.forEach { shelf ->
+                        val shelfSongs = shelf.items.filterIsInstance<YtmItem.Song>().map { it.song }
+                        item { SectionTitle(shelf.title) }
+                        item {
+                            when {
+                                shelf.isQuickPicksShelf() && shelfSongs.isNotEmpty() -> {
+                                    QuickPicksShelf(shelfSongs, onYtmTrackClick)
+                                }
+
+                                shelf.isWideVideoShelf() -> {
+                                    YtmWideShelf(
+                                        shelf = shelf,
+                                        songs = shelfSongs,
+                                        onNavigate = onNavigate,
+                                        onYtmTrackClick = onYtmTrackClick,
+                                    )
+                                }
+
+                                else -> {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 0.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(shelf.items.size) { index ->
+                                            when (val item = shelf.items[index]) {
+                                                is YtmItem.Song -> {
+                                                    YtmSongCard(song = item.song, onClick = { onYtmTrackClick(item.song, shelfSongs) })
+                                                }
+
+                                                is YtmItem.Album -> {
+                                                    YtmAlbumCard(album = item.album, onClick = {
+                                                        onNavigate(
+                                                            MainRoute.YtmAlbum(item.album.browseId ?: item.album.id),
+                                                        )
+                                                    })
+                                                }
+
+                                                is YtmItem.Artist -> {
+                                                    YtmArtistCard(artist = item.artist, onClick = {
+                                                        onNavigate(
+                                                            MainRoute.YtmArtist(item.artist.browseId ?: item.artist.id),
+                                                        )
+                                                    })
+                                                }
+
+                                                is YtmItem.Playlist -> {
+                                                    YtmPlaylistCard(playlist = item.playlist, onClick = {
+                                                        onNavigate(
+                                                            MainRoute.YtmPlaylist(item.playlist.browseId ?: item.playlist.id),
+                                                        )
+                                                    })
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (isLoadingMore) {
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 3.dp,
-                            )
+                    if (isLoadingMore) {
+                        item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(32.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 3.dp,
+                                )
+                            }
+                        }
+                    }
+
+                    if (allShelves.isEmpty() && result.quickPicks.isEmpty()) {
+                        item {
+                            SearchEmpty(ytmString("home_empty", "No content available. Try signing in."))
                         }
                     }
                 }
+            }
+        }
 
-                if (allShelves.isEmpty() && result.quickPicks.isEmpty()) {
-                    item {
-                        SearchEmpty(ytmString("home_empty", "No content available. Try signing in."))
+        AnimatedVisibility(
+            visible = headerVisible,
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            YoutubeHomeTopBar(
+                account = selectedAccount,
+                onClick = onSettings,
+                hazeState = headerHazeState,
+                hazeProgress = headerHazeProgress,
+            )
+        }
+    }
+}
+
+@Composable
+private fun YoutubeHomeTopBar(
+    account: YoutubeMusicAccount?,
+    onClick: () -> Unit,
+    hazeState: HazeState,
+    hazeProgress: Float,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .hazeEffect(state = hazeState, style = navigationHazeStyle(hazeProgress))
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = ytmString("youtube", "Online"),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        Surface(
+            modifier = Modifier.size(44.dp).clickable(onClick = onClick),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            if (account?.thumbnailUrl != null) {
+                AlbumArt(
+                    android.net.Uri.parse(account.thumbnailUrl),
+                    Modifier.fillMaxSize(),
+                    CircleShape,
+                )
+            } else {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text =
+                            account
+                                ?.name
+                                ?.trim()
+                                ?.take(1)
+                                ?.uppercase()
+                                .orEmpty()
+                                .ifBlank { "Y" },
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun YtmShelf.isQuickPicksShelf(): Boolean {
+    val normalized = title.lowercase()
+    return normalized.contains("quick pick") || normalized.contains("pilihan cepat")
+}
+
+private fun YtmShelf.isWideVideoShelf(): Boolean {
+    val normalized = title.lowercase()
+    return normalized.contains("live performance") ||
+        normalized.contains("pertunjukan langsung") ||
+        normalized.contains("music video") ||
+        normalized.contains("video musik")
+}
+
+@Composable
+private fun QuickPicksShelf(
+    songs: List<YtmSong>,
+    onYtmTrackClick: (YtmSong, List<YtmSong>) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val pageWidth = maxWidth * 0.88f
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(songs.chunked(4)) { page ->
+                Column(
+                    modifier = Modifier.width(pageWidth),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    page.forEach { song ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { onYtmTrackClick(song, songs) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AlbumArt(
+                                song.thumbnailUrl?.let(android.net.Uri::parse),
+                                Modifier.size(64.dp),
+                                RoundedCornerShape(10.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+                                Text(
+                                    song.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    song.artist,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YtmWideShelf(
+    shelf: YtmShelf,
+    songs: List<YtmSong>,
+    onNavigate: (MainRoute) -> Unit,
+    onYtmTrackClick: (YtmSong, List<YtmSong>) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val cardWidth = maxWidth * 0.88f
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(shelf.items) { item ->
+                val title: String
+                val subtitle: String
+                val thumbnailUrl: String?
+                val onClick: () -> Unit
+                when (item) {
+                    is YtmItem.Song -> {
+                        title = item.song.title
+                        subtitle = item.song.artist
+                        thumbnailUrl = item.song.thumbnailUrl
+                        onClick = { onYtmTrackClick(item.song, songs) }
+                    }
+
+                    is YtmItem.Album -> {
+                        title = item.album.title
+                        subtitle = item.album.artist
+                        thumbnailUrl = item.album.thumbnailUrl
+                        onClick = { onNavigate(MainRoute.YtmAlbum(item.album.browseId ?: item.album.id)) }
+                    }
+
+                    is YtmItem.Artist -> {
+                        title = item.artist.name
+                        subtitle = "Artist"
+                        thumbnailUrl = item.artist.thumbnailUrl
+                        onClick = { onNavigate(MainRoute.YtmArtist(item.artist.browseId ?: item.artist.id)) }
+                    }
+
+                    is YtmItem.Playlist -> {
+                        title = item.playlist.title
+                        subtitle = item.playlist.subtitle
+                        thumbnailUrl = item.playlist.thumbnailUrl
+                        onClick = { onNavigate(MainRoute.YtmPlaylist(item.playlist.browseId ?: item.playlist.id)) }
+                    }
+                }
+                Column(modifier = Modifier.width(cardWidth).clickable(onClick = onClick)) {
+                    AlbumArt(
+                        thumbnailUrl?.let(android.net.Uri::parse),
+                        Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                        RoundedCornerShape(14.dp),
+                    )
+                    Text(
+                        title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            subtitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
             }
@@ -951,7 +1319,7 @@ private fun YtmHomeCard(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.width(150.dp).clickable(onClick = onClick),
+        modifier = Modifier.width(128.dp).clickable(onClick = onClick),
     ) {
         AlbumArt(
             thumbnailUrl?.let(android.net.Uri::parse),
@@ -1015,6 +1383,7 @@ private fun YtmSongRow(
 private fun YoutubeLibraryScreen(
     library: LibraryState,
     onNavigate: (MainRoute) -> Unit = {},
+    fancyBackgroundEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1033,12 +1402,12 @@ private fun YoutubeLibraryScreen(
         isLoading = true
         error = null
         val repo = YtmRepository(context)
-        repo.getLibrary(preferences.countryContent)
+        repo
+            .getLibrary(preferences.countryContent)
             .onSuccess { result ->
                 libraryResult = result
                 isLoading = false
-            }
-            .onFailure { e ->
+            }.onFailure { e ->
                 error = "${e.javaClass.simpleName}: ${e.message}"
                 isLoading = false
             }
@@ -1048,7 +1417,7 @@ private fun YoutubeLibraryScreen(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+                .background(if (fancyBackgroundEnabled) Color.Transparent else MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 180.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -1230,14 +1599,14 @@ private fun SectionTitle(text: String) {
     ) {
         Text(
             text = text,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f),
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
         )
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+            tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -1274,7 +1643,11 @@ private fun SettingsNavigationRow(
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(9.dp))
         }
         Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                title,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
             Spacer(Modifier.height(4.dp))
             Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
@@ -1298,7 +1671,11 @@ private fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                title,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
             Spacer(Modifier.height(4.dp))
             Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
@@ -1322,11 +1699,19 @@ private fun SettingsValueRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                title,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
             Spacer(Modifier.height(4.dp))
             Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
-        Text(value, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+        Text(
+            value,
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
     }
 }
 
@@ -1364,12 +1749,26 @@ private fun SingleChoiceDialog(
                         Icon(
                             if (option.value == selectedValue) Icons.Rounded.CheckCircle else Icons.Filled.RadioButtonUnchecked,
                             contentDescription = null,
-                            tint = if (option.value == selectedValue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint =
+                                if (option.value ==
+                                    selectedValue
+                                ) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             modifier = Modifier.size(24.dp),
                         )
                         Text(
                             option.label,
-                            color = if (option.value == selectedValue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            color =
+                                if (option.value ==
+                                    selectedValue
+                                ) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                             fontWeight = if (option.value == selectedValue) FontWeight.SemiBold else FontWeight.Normal,
                             modifier = Modifier.weight(1f).padding(start = 14.dp),
                         )
@@ -1570,7 +1969,11 @@ fun YtmDetailPlaceholder(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = MaterialTheme.colorScheme.primary)
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
             Text(
                 text = title,

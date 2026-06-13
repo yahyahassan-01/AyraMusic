@@ -177,9 +177,12 @@ data class Track(
     val year: Int = 0,
     val dateAddedMs: Long = 0L,
     val audioInfo: AudioInfo? = null,
+    val artworkUri: Uri? = null,
 ) {
-    val albumArtUri: Uri
-        get() = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
+    val albumArtUri: Uri?
+        get() = artworkUri ?: albumId.takeIf { it != 0L }?.let {
+            ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), it)
+        }
 }
 
 data class AudioInfo(
@@ -964,16 +967,16 @@ private fun Track.toMediaItem(): MediaItem =
 
 private fun me.ayra.music.ytm.YtmSong.toLocalTrack(): Track {
     val videoId = videoId ?: id
-    val uri = Uri.parse("https://www.youtube.com/watch?v=$videoId")
     return Track(
         id = stableYtmTrackId(videoId),
         title = title,
         artist = artist,
         album = album,
         durationMs = durationMs,
-        uri = uri,
+        uri = Uri.parse("ytm://$videoId"),
         albumId = 0L,
         folder = "YouTube Music",
+        artworkUri = thumbnailUrl?.let(Uri::parse),
     )
 }
 
@@ -2040,7 +2043,7 @@ fun MusicApp(
     val showFancyBackground =
         fancyBackgroundEnabled &&
             navigator.currentRoute != MainRoute.Settings &&
-            playerState.currentTrack?.albumId?.let { it != 0L } == true
+            playerState.currentTrack?.albumArtUri != null
 
     LaunchedEffect(openPlayerRequest) {
         if (openPlayerRequest > 0) {
@@ -2172,7 +2175,7 @@ fun MusicApp(
                     onQueueTrackClick = { track -> viewModel.playTrack(track, playerState.queue) },
                     onRepeat = viewModel::toggleRepeat,
                     collapsedBottomPadding =
-                        if (youtubeMusicEnabled && navigator.currentRoute != MainRoute.Settings) 84.dp else 0.dp,
+                        if (youtubeMusicEnabled && navigator.currentRoute != MainRoute.Settings) 92.dp else 0.dp,
                 )
             }
         }
