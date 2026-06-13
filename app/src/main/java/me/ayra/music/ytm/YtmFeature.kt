@@ -38,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -213,42 +214,45 @@ object YtmFeature {
         }
 
         when (dialog) {
-            YtmSettingsDialog.Account -> AccountDialog(
-                accounts = accounts,
-                onDismiss = { dialog = null },
-                onAddAccount = {
-                    val placeholder = YoutubeMusicAccount(
-                        name = "Guest User",
-                        email = "guest@example.com",
-                    )
-                    accountRepository.addAccount(placeholder)
-                    accounts = accountRepository.loadAccounts()
-                    preferences.accountName = placeholder.name
-                    accountName = placeholder.name
-                    dialog = null
-                },
-                onSelectAccount = { account ->
-                    accountRepository.selectAccount(account.email)
-                    accounts = accountRepository.loadAccounts()
-                    preferences.accountName = account.name
-                    accountName = account.name
-                    dialog = null
-                },
-                onRemoveAccount = { account ->
-                    accountRepository.removeAccount(account.email)
+            YtmSettingsDialog.Account -> {
+                LaunchedEffect(dialog) {
                     accounts = accountRepository.loadAccounts()
                     val selected = accountRepository.getSelectedAccount()
-                    preferences.accountName = selected?.name ?: ""
-                    accountName = selected?.name ?: ""
-                },
-                onLogoutAll = {
-                    accountRepository.logoutAll()
-                    accounts = emptyList()
-                    preferences.accountName = ""
-                    accountName = ""
-                    dialog = null
-                },
-            )
+                    if (selected != null) {
+                        preferences.accountName = selected.name
+                        accountName = selected.name
+                    }
+                }
+                AccountDialog(
+                    accounts = accounts,
+                    onDismiss = { dialog = null },
+                    onAddAccount = {
+                        dialog = null
+                        YtmLoginActivity.start(context)
+                    },
+                    onSelectAccount = { account ->
+                        accountRepository.selectAccount(account.email)
+                        accounts = accountRepository.loadAccounts()
+                        preferences.accountName = account.name
+                        accountName = account.name
+                        dialog = null
+                    },
+                    onRemoveAccount = { account ->
+                        accountRepository.removeAccount(account.email)
+                        accounts = accountRepository.loadAccounts()
+                        val selected = accountRepository.getSelectedAccount()
+                        preferences.accountName = selected?.name ?: ""
+                        accountName = selected?.name ?: ""
+                    },
+                    onLogoutAll = {
+                        accountRepository.logoutAll()
+                        accounts = emptyList()
+                        preferences.accountName = ""
+                        accountName = ""
+                        dialog = null
+                    },
+                )
+            }
 
             YtmSettingsDialog.Country -> SingleChoiceDialog(
                 title = ytmString("country_content", "Country Content"),

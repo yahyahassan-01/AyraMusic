@@ -61,6 +61,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ytm.YtmLoginActivity"
+            android:exported="false"
+            android:label="Sign in to YouTube Music"
+            android:theme="@style/Theme.Music" />
+
         <service
             android:name=".MusicPlaybackService"
             android:exported="true"
