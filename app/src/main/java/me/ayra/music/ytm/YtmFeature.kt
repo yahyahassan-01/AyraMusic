@@ -9,16 +9,20 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -325,11 +331,12 @@ object YtmFeature {
         route: MainRoute,
         library: LibraryState,
         onSettings: () -> Unit,
+        onNavigate: (MainRoute) -> Unit = {},
         modifier: Modifier,
     ) {
         if (!isAvailable) return
         when (route) {
-            MainRoute.Youtube -> YoutubeHomeScreen(onSettings = onSettings, modifier = modifier)
+            MainRoute.Youtube -> YoutubeHomeScreen(onSettings = onSettings, onNavigate = onNavigate, modifier = modifier)
             MainRoute.YoutubeLibrary -> YoutubeLibraryScreen(library = library, modifier = modifier)
             else -> Unit
         }
@@ -530,29 +537,258 @@ private data class NavItem(
 @Composable
 private fun YoutubeHomeScreen(
     onSettings: () -> Unit,
+    onNavigate: (MainRoute) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val context = LocalContext.current
+    var homeResult by remember { mutableStateOf<YtmHomeResult?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val preferences = remember(context) { YtmPreferences(context) }
+
+    LaunchedEffect(Unit) {
+        isLoading = true
+        error = null
+        val repo = YtmRepository(context)
+        repo.getHome(preferences.countryContent)
+            .onSuccess { result ->
+                homeResult = result
+                isLoading = false
+            }
+            .onFailure { e ->
+                error = e.message ?: "Failed to load"
+                isLoading = false
+            }
+        repo.close()
+    }
+
+    LazyColumn(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 180.dp),
+                .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 180.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = ytmString("youtube", "Online"),
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onSettings) {
-                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.settings), tint = MaterialTheme.colorScheme.primary)
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = ytmString("youtube", "Online"),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.settings), tint = MaterialTheme.colorScheme.primary)
+                }
             }
         }
-        SearchEmpty(ytmString("youtube_home_placeholder", "Guest mode home skeleton is ready for public browse."))
+
+        when {
+            isLoading -> {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(12.dp))
+                        Text(ytmString("loading_home", "Loading home..."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            error != null -> {
+                item {
+                    SearchEmpty(ytmString("home_error", "Failed to load: $error"))
+                }
+            }
+
+            homeResult != null -> {
+                val result = homeResult!!
+                if (result.quickPicks.isNotEmpty()) {
+                    item { SectionTitle(ytmString("quick_picks", "Quick picks")) }
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 0.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(result.quickPicks.size) { index ->
+                                val song = result.quickPicks[index]
+                                YtmSongCard(song = song, onClick = { onNavigate(MainRoute.YtmPlaylist(song.id)) })
+                            }
+                        }
+                    }
+                }
+
+                result.shelves.forEach { shelf ->
+                    item { SectionTitle(shelf.title) }
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 0.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(shelf.items.size) { index ->
+                                when (val item = shelf.items[index]) {
+                                    is YtmItem.Song -> YtmSongCard(song = item.song, onClick = { onNavigate(MainRoute.YtmPlaylist(item.song.id)) })
+                                    is YtmItem.Album -> YtmAlbumCard(album = item.album, onClick = { onNavigate(MainRoute.YtmAlbum(item.album.browseId ?: item.album.id)) })
+                                    is YtmItem.Artist -> YtmArtistCard(artist = item.artist, onClick = { onNavigate(MainRoute.YtmArtist(item.artist.browseId ?: item.artist.id)) })
+                                    is YtmItem.Playlist -> YtmPlaylistCard(playlist = item.playlist, onClick = { onNavigate(MainRoute.YtmPlaylist(item.playlist.browseId ?: item.playlist.id)) })
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (result.shelves.isEmpty() && result.quickPicks.isEmpty()) {
+                    item {
+                        SearchEmpty(ytmString("home_empty", "No content available. Try signing in."))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YtmSongCard(
+    song: YtmSong,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.width(150.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column {
+            AlbumArt(
+                song.thumbnailUrl?.let { android.net.Uri.parse(it) },
+                Modifier.fillMaxWidth().aspectRatio(1f),
+                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+            )
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(
+                    song.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    song.artist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun YtmAlbumCard(
+    album: YtmAlbum,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.width(150.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column {
+            AlbumArt(
+                album.thumbnailUrl?.let { android.net.Uri.parse(it) },
+                Modifier.fillMaxWidth().aspectRatio(1f),
+                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+            )
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(
+                    album.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    album.artist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun YtmArtistCard(
+    artist: YtmArtist,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.width(120.dp).clickable(onClick = onClick),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AlbumArt(
+                artist.thumbnailUrl?.let { android.net.Uri.parse(it) },
+                Modifier.size(100.dp).clip(CircleShape),
+                CircleShape,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                artist.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun YtmPlaylistCard(
+    playlist: YtmPlaylist,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.width(150.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column {
+            AlbumArt(
+                playlist.thumbnailUrl?.let { android.net.Uri.parse(it) },
+                Modifier.fillMaxWidth().aspectRatio(1f),
+                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+            )
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(
+                    playlist.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (playlist.subtitle.isNotBlank()) {
+                    Text(
+                        playlist.subtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -903,6 +1139,44 @@ private fun ytmString(
 ): String {
     val context = LocalContext.current
     return context.ytmString(name, fallback)
+}
+
+@Composable
+fun YtmDetailPlaceholder(
+    route: MainRoute,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val title =
+        when (route) {
+            is MainRoute.YtmArtist -> ytmString("artist", "Artist")
+            is MainRoute.YtmAlbum -> ytmString("album", "Album")
+            is MainRoute.YtmPlaylist -> ytmString("playlist", "Playlist")
+            else -> ""
+        }
+
+    Column(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        SearchEmpty(ytmString("detail_placeholder", "Detailed view coming soon."))
+    }
 }
 
 private fun Context.ytmString(

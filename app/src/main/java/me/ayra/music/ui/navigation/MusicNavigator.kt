@@ -76,6 +76,9 @@ private fun MainRoute.toKey(): String =
         MainRoute.AddTracksToCurrentQueue -> "addTracksToCurrentQueue"
         is MainRoute.AddToPlaylist -> "addToPlaylist:$trackId"
         is MainRoute.AddToTracks -> "addToTracks:${trackIds.joinToString(",")}"
+        is MainRoute.YtmArtist -> "ytmArtist:${Uri.encode(browseId)}"
+        is MainRoute.YtmAlbum -> "ytmAlbum:${Uri.encode(browseId)}"
+        is MainRoute.YtmPlaylist -> "ytmPlaylist:${Uri.encode(browseId)}"
     }
 
 private fun String.toMainRoute(): MainRoute? =
@@ -101,5 +104,8 @@ private fun String.toMainRoute(): MainRoute? =
                 .split(",")
                 .mapNotNull { it.toLongOrNull() },
         )
+        startsWith("ytmArtist:") -> MainRoute.YtmArtist(Uri.decode(removePrefix("ytmArtist:")))
+        startsWith("ytmAlbum:") -> MainRoute.YtmAlbum(Uri.decode(removePrefix("ytmAlbum:")))
+        startsWith("ytmPlaylist:") -> MainRoute.YtmPlaylist(Uri.decode(removePrefix("ytmPlaylist:")))
         else -> null
     }

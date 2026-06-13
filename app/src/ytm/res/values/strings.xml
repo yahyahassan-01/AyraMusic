@@ -43,4 +43,9 @@
     <string name="logout_all">Logout all</string>
     <string name="remove_account">Remove</string>
     <string name="select_account">Select</string>
+    <string name="loading_home">Loading home...</string>
+    <string name="home_error">Failed to load home content.</string>
+    <string name="home_empty">No content available. Try signing in.</string>
+    <string name="quick_picks">Quick picks</string>
+    <string name="detail_placeholder">Detailed view coming soon.</string>
 </resources>

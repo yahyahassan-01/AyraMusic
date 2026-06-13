@@ -310,6 +310,9 @@ private fun MainRoute.saveableStateKey(searchStateVersion: Int): String =
         MainRoute.AddTracksToCurrentQueue -> "add-tracks-to-current-queue"
         is MainRoute.AddToPlaylist -> "add-to-playlist:$trackId"
         is MainRoute.AddToTracks -> "add-to-tracks:${trackIds.joinToString(",")}"
+        is MainRoute.YtmArtist -> "ytm-artist:$browseId"
+        is MainRoute.YtmAlbum -> "ytm-album:$browseId"
+        is MainRoute.YtmPlaylist -> "ytm-playlist:$browseId"
     }
 
 @OptIn(ExperimentalAnimationApi::class, ExperimentalSharedTransitionApi::class)
@@ -471,6 +474,7 @@ fun MainScreen(
                             onPlaylistEditModeChanged = onPlaylistEditModeChanged,
                             onTrackMenu = { trackMenuTrack = it },
                             youtubeMusicEnabled = youtubeMusicEnabled,
+                            onNavigate = { navigate(it) },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -567,6 +571,7 @@ private fun DetailHost(
     onPlaylistEditModeChanged: (Boolean) -> Unit,
     onTrackMenu: (Track) -> Unit,
     youtubeMusicEnabled: Boolean,
+    onNavigate: (MainRoute) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     when (route) {
@@ -580,6 +585,7 @@ private fun DetailHost(
                 route = route,
                 library = library,
                 onSettings = onSettings,
+                onNavigate = onNavigate,
                 modifier = modifier,
             )
         }
@@ -829,6 +835,16 @@ private fun DetailHost(
                     onAddTracksToPlaylist(playlist.id, selectedTracks)
                     onBack()
                 },
+                modifier = modifier,
+            )
+        }
+
+        is MainRoute.YtmArtist,
+        is MainRoute.YtmAlbum,
+        is MainRoute.YtmPlaylist -> {
+            me.ayra.music.ytm.YtmDetailPlaceholder(
+                route = route,
+                onBack = onBack,
                 modifier = modifier,
             )
         }

@@ -20,4 +20,8 @@ sealed interface MainRoute {
     data object AddTracksToCurrentQueue : MainRoute
     data class AddToPlaylist(val trackId: Long) : MainRoute
     data class AddToTracks(val trackIds: List<Long>) : MainRoute
+
+    data class YtmArtist(val browseId: String) : MainRoute
+    data class YtmAlbum(val browseId: String) : MainRoute
+    data class YtmPlaylist(val browseId: String) : MainRoute
 }
