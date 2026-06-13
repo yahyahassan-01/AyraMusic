@@ -344,7 +344,7 @@ object YtmFeature {
         if (!isAvailable) return
         when (route) {
             MainRoute.Youtube -> YoutubeHomeScreen(onSettings = onSettings, onNavigate = onNavigate, modifier = modifier)
-            MainRoute.YoutubeLibrary -> YoutubeLibraryScreen(library = library, modifier = modifier)
+            MainRoute.YoutubeLibrary -> YoutubeLibraryScreen(library = library, onNavigate = onNavigate, modifier = modifier)
             else -> Unit
         }
     }
@@ -1072,8 +1072,36 @@ private fun YtmSongRow(
 @Composable
 private fun YoutubeLibraryScreen(
     library: LibraryState,
+    onNavigate: (MainRoute) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val preferences = remember(context) { YtmPreferences(context) }
+    val accountRepository = remember(context) { YtmAccountRepository(context) }
+    var libraryResult by remember { mutableStateOf<YtmLibraryResult?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val hasAccount = remember { accountRepository.getSelectedAccount() != null }
+
+    LaunchedEffect(Unit) {
+        if (!hasAccount) {
+            isLoading = false
+            return@LaunchedEffect
+        }
+        isLoading = true
+        error = null
+        val repo = YtmRepository(context)
+        repo.getLibrary(preferences.countryContent)
+            .onSuccess { result ->
+                libraryResult = result
+                isLoading = false
+            }
+            .onFailure { e ->
+                error = "${e.javaClass.simpleName}: ${e.message}"
+                isLoading = false
+            }
+    }
+
     LazyColumn(
         modifier =
             modifier
@@ -1090,13 +1118,153 @@ private fun YoutubeLibraryScreen(
                 fontWeight = FontWeight.Bold,
             )
         }
-        item {
-            SearchEmpty(ytmString("youtube_library_placeholder", "Sign in to sync playlists, liked music, and mixes."))
+
+        when {
+            !hasAccount -> {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text(
+                                ytmString("sign_in_required", "Sign in to see your library"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            isLoading -> {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(32.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 3.dp,
+                        )
+                    }
+                }
+            }
+
+            error != null -> {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                ytmString("library_error", "Failed to load library"),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                error ?: "",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+
+            libraryResult != null -> {
+                val result = libraryResult!!
+
+                if (result.likedMusic != null) {
+                    item { SectionTitle(ytmString("liked_music", "Liked Music")) }
+                    item {
+                        val liked = result.likedMusic!!
+                        YtmPlaylistRow(
+                            playlist = liked,
+                            onClick = { onNavigate(MainRoute.YtmPlaylist(liked.browseId ?: liked.id)) },
+                        )
+                    }
+                }
+
+                if (result.mixes.isNotEmpty()) {
+                    item { SectionTitle(ytmString("mixes", "Mixes")) }
+                    item {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(result.mixes.size) { index ->
+                                val mix = result.mixes[index]
+                                YtmPlaylistCard(
+                                    playlist = mix,
+                                    onClick = { onNavigate(MainRoute.YtmPlaylist(mix.browseId ?: mix.id)) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (result.playlists.isNotEmpty()) {
+                    item { SectionTitle(ytmString("playlists", "Playlists")) }
+                    items(result.playlists.size) { index ->
+                        val playlist = result.playlists[index]
+                        YtmPlaylistRow(
+                            playlist = playlist,
+                            onClick = { onNavigate(MainRoute.YtmPlaylist(playlist.browseId ?: playlist.id)) },
+                        )
+                    }
+                }
+
+                if (result.playlists.isEmpty() && result.likedMusic == null && result.mixes.isEmpty()) {
+                    item {
+                        SearchEmpty(ytmString("library_empty", "No playlists found"))
+                    }
+                }
+            }
         }
+
         if (library.playlists.isNotEmpty()) {
             item { SectionTitle(ytmString("my_music", "My Music")) }
             items(library.playlists.take(8)) { playlist ->
                 PlaylistRow(playlist = playlist)
+            }
+        }
+    }
+}
+
+@Composable
+private fun YtmPlaylistRow(
+    playlist: YtmPlaylist,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumArt(
+            playlist.thumbnailUrl?.let { android.net.Uri.parse(it) },
+            Modifier.size(56.dp),
+            RoundedCornerShape(8.dp),
+        )
+        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(
+                playlist.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            if (playlist.subtitle.isNotBlank()) {
+                Text(
+                    playlist.subtitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
