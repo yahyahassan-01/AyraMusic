@@ -61,6 +61,17 @@ import me.ayra.music.ui.navigation.MainRoute
 import me.ayra.music.ui.player.AlbumArt
 
 object YtmFeature {
+    const val QUALITY_AUTO = "Auto"
+    const val QUALITY_HIGH = "High"
+    const val QUALITY_MEDIUM = "Medium"
+    const val QUALITY_LOW = "Low"
+    const val VIDEO_QUALITY_1080P = "1080p"
+    const val VIDEO_QUALITY_720P = "720p"
+    const val VIDEO_QUALITY_480P = "480p"
+    const val COUNTRY_US = "US"
+    const val COUNTRY_ID = "ID"
+    const val COUNTRY_JP = "JP"
+
     val isAvailable: Boolean
         get() = BuildConfig.IS_YTM_BUILD
 
@@ -81,7 +92,7 @@ object YtmFeature {
     }
 
     @Composable
-    fun SettingsScreen() {
+    fun SettingsScreen(onEnabledChanged: (Boolean) -> Unit = {}) {
         if (!isAvailable) return
         val context = LocalContext.current
         val preferences = remember(context) { YtmPreferences(context) }
@@ -112,6 +123,7 @@ object YtmFeature {
                         onCheckedChange = {
                             enabled = it
                             preferences.enabled = it
+                            onEnabledChanged(it)
                         },
                     )
                     SettingsDivider()
@@ -435,25 +447,25 @@ private data class OptionItem(
 
 private val qualityOptions =
     listOf(
-        OptionItem("Auto", "Auto"),
-        OptionItem("High", "High"),
-        OptionItem("Medium", "Medium"),
-        OptionItem("Low", "Low"),
+        OptionItem(YtmFeature.QUALITY_AUTO, YtmFeature.QUALITY_AUTO),
+        OptionItem(YtmFeature.QUALITY_HIGH, YtmFeature.QUALITY_HIGH),
+        OptionItem(YtmFeature.QUALITY_MEDIUM, YtmFeature.QUALITY_MEDIUM),
+        OptionItem(YtmFeature.QUALITY_LOW, YtmFeature.QUALITY_LOW),
     )
 
 private val videoQualityOptions =
     listOf(
-        OptionItem("Auto", "Auto"),
-        OptionItem("1080p", "1080p"),
-        OptionItem("720p", "720p"),
-        OptionItem("480p", "480p"),
+        OptionItem(YtmFeature.QUALITY_AUTO, YtmFeature.QUALITY_AUTO),
+        OptionItem(YtmFeature.VIDEO_QUALITY_1080P, YtmFeature.VIDEO_QUALITY_1080P),
+        OptionItem(YtmFeature.VIDEO_QUALITY_720P, YtmFeature.VIDEO_QUALITY_720P),
+        OptionItem(YtmFeature.VIDEO_QUALITY_480P, YtmFeature.VIDEO_QUALITY_480P),
     )
 
 private val countryOptions =
     listOf(
-        OptionItem("US", "United States"),
-        OptionItem("ID", "Indonesia"),
-        OptionItem("JP", "Japan"),
+        OptionItem(YtmFeature.COUNTRY_US, "United States"),
+        OptionItem(YtmFeature.COUNTRY_ID, "Indonesia"),
+        OptionItem(YtmFeature.COUNTRY_JP, "Japan"),
     )
 
 private enum class YtmSettingsDialog {
