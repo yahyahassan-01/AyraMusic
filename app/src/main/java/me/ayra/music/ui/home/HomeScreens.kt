@@ -164,6 +164,7 @@ import me.ayra.music.PlaylistGroup
 import me.ayra.music.R
 import me.ayra.music.Track
 import me.ayra.music.ui.navigation.MainRoute
+import me.ayra.music.ui.navigation.isMainTab
 import me.ayra.music.ui.navigation.MusicNavigator
 import me.ayra.music.ui.player.AlbumArt
 import me.ayra.music.ui.settings.SettingsScreen
@@ -490,7 +491,12 @@ fun MainScreen(
                     }
                 }
             }
-            if (youtubeMusicEnabled && currentRoute != MainRoute.Settings) {
+            AnimatedVisibility(
+                visible = youtubeMusicEnabled && currentRoute.isMainTab,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it }),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
                 YtmFeature.BottomNavigation(
                     currentRoute = currentRoute,
                     onRouteSelected = { route ->
@@ -498,9 +504,7 @@ fun MainScreen(
                         navigator.replaceRoot(route)
                     },
                     hazeState = navigationHazeState,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter),
+                    modifier = Modifier,
                 )
             }
             trackMenuTrack?.let { track ->

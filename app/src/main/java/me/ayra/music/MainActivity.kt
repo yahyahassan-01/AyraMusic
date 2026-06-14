@@ -47,6 +47,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -87,6 +90,7 @@ import me.ayra.music.lyrics.LyricsRepository
 import me.ayra.music.ui.home.HomeTab
 import me.ayra.music.ui.home.MainScreen
 import me.ayra.music.ui.navigation.MainRoute
+import me.ayra.music.ui.navigation.isMainTab
 import me.ayra.music.ui.navigation.rememberMusicNavigator
 import me.ayra.music.ui.player.PlayerSheet
 import me.ayra.music.ui.theme.MusicTheme
@@ -2175,7 +2179,10 @@ fun MusicApp(
                     onQueueTrackClick = { track -> viewModel.playTrack(track, playerState.queue) },
                     onRepeat = viewModel::toggleRepeat,
                     collapsedBottomPadding =
-                        if (youtubeMusicEnabled && navigator.currentRoute != MainRoute.Settings) 92.dp else 0.dp,
+                        if (youtubeMusicEnabled && navigator.currentRoute.isMainTab) 92.dp else run {
+                            val density = LocalDensity.current
+                            with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 8.dp }
+                        },
                 )
             }
         }
