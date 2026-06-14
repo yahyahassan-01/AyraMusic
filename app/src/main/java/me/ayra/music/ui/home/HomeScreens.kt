@@ -856,12 +856,20 @@ private fun DetailHost(
             )
         }
 
-        is MainRoute.YtmArtist,
-        is MainRoute.YtmAlbum,
-        -> {
+        is MainRoute.YtmArtist -> {
             me.ayra.music.ytm.YtmDetailPlaceholder(
                 route = route,
                 onBack = onBack,
+                modifier = modifier,
+            )
+        }
+
+        is MainRoute.YtmAlbum -> {
+            me.ayra.music.ytm.YtmAlbumDetailScreen(
+                browseId = route.browseId,
+                onBack = onBack,
+                onTrackClick = onYtmTrackClick,
+                fancyBackgroundEnabled = fancyBackgroundEnabled,
                 modifier = modifier,
             )
         }

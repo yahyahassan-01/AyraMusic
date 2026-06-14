@@ -99,6 +99,14 @@ data class YtmPlaylistDetail(
     val songs: List<YtmSong> = emptyList(),
 )
 
+data class YtmAlbumDetail(
+    val title: String,
+    val artist: String = "",
+    val year: String = "",
+    val thumbnailUrl: String? = null,
+    val songs: List<YtmSong> = emptyList(),
+)
+
 enum class YtmQuality(val label: String) {
     Auto("AUTO"),
     High("HIGH"),

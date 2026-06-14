@@ -1486,7 +1486,7 @@ private fun YtmAlbumSongRow(
     ) {
         if (queue.size > 1) {
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer.copy(0.0f),
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f),
             ) {
                 Text(
                     text = "${index + 1}",
@@ -2150,6 +2150,231 @@ fun YtmDetailPlaceholder(
         }
         SearchEmpty(ytmString("detail_placeholder", "Detailed view coming soon."))
     }
+}
+
+@Composable
+fun YtmAlbumDetailScreen(
+    browseId: String,
+    onBack: () -> Unit,
+    onTrackClick: (YtmSong, List<YtmSong>) -> Unit,
+    fancyBackgroundEnabled: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val preferences = remember(context) { YtmPreferences(context) }
+    val listState = rememberLazyListState()
+    var detail by remember(browseId) { mutableStateOf<YtmAlbumDetail?>(null) }
+    var error by remember(browseId) { mutableStateOf<String?>(null) }
+    val showPinnedTitle by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 180 }
+    }
+
+    LaunchedEffect(browseId) {
+        YtmRepository(context)
+            .getAlbum(browseId, preferences.countryContent)
+            .onSuccess { detail = it }
+            .onFailure { error = it.message ?: it.javaClass.simpleName }
+    }
+
+    val background = if (fancyBackgroundEnabled) Color.Transparent else MaterialTheme.colorScheme.background
+    val sheetColor =
+        MaterialTheme.colorScheme.surfaceContainer.copy(
+            alpha = if (fancyBackgroundEnabled) FANCY_TAB_CONTENT_ALPHA else 1f,
+        )
+
+    Box(modifier = modifier.fillMaxSize().background(background)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 72.dp, bottom = 116.dp),
+        ) {
+            when {
+                error != null -> item { SearchEmpty(error.orEmpty()) }
+                detail == null -> {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                }
+                else -> {
+                    val album = detail!!
+                    val queue = album.songs
+                    item {
+                        YtmAlbumHeader(
+                            album = album,
+                            totalDurationMs = queue.sumOf(YtmSong::durationMs),
+                        )
+                    }
+                    if (queue.isEmpty()) {
+                        item { SearchEmpty(ytmString("album_empty", "No tracks found")) }
+                    } else {
+                        item {
+                            YtmAlbumTrackListHeader(
+                                songs = queue,
+                                sheetColor = sheetColor,
+                                onTrackClick = onTrackClick,
+                            )
+                        }
+                        itemsIndexed(queue, key = { _, song -> song.id }) { index, song ->
+                            Surface(modifier = Modifier.fillMaxWidth(), color = sheetColor) {
+                                YtmAlbumSongRow(
+                                    index = index,
+                                    queue = queue,
+                                    song = song,
+                                    onClick = { onTrackClick(song, queue) },
+                                )
+                            }
+                        }
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                                shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+                                color = sheetColor,
+                            ) {}
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.background.copy(
+                            alpha = if (fancyBackgroundEnabled) 0f else 1f,
+                        ),
+                    ).padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                text = detail?.title.orEmpty(),
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = if (showPinnedTitle) 1f else 0f),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun YtmAlbumHeader(
+    album: YtmAlbumDetail,
+    totalDurationMs: Long,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AlbumArt(
+            album.thumbnailUrl?.let(android.net.Uri::parse)
+                ?: album.songs.firstOrNull()?.thumbnailUrl?.let(android.net.Uri::parse),
+            Modifier.size(110.dp),
+            RoundedCornerShape(24.dp),
+        )
+        Text(
+            text = album.title,
+            modifier = Modifier.padding(top = 24.dp),
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = 25.sp,
+            lineHeight = 33.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (album.artist.isNotBlank()) {
+            Text(
+                text = album.artist,
+                modifier = Modifier.padding(top = 16.dp),
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 17.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val duration = totalDurationMs.toYtmDuration()
+        val summary =
+            buildList {
+                add("${album.songs.size} ${ytmString("songs", "songs")}")
+                if (duration.isNotBlank()) add(duration)
+                if (album.year.isNotBlank()) add(album.year)
+            }.joinToString(" | ")
+        Text(
+            text = summary,
+            modifier = Modifier.padding(top = 8.dp, bottom = 26.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 15.sp,
+        )
+    }
+}
+
+@Composable
+private fun YtmAlbumTrackListHeader(
+    songs: List<YtmSong>,
+    sheetColor: Color,
+    onTrackClick: (YtmSong, List<YtmSong>) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        color = sheetColor,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
+                IconButton(
+                    onClick = {
+                        val shuffled = songs.shuffled()
+                        shuffled.firstOrNull()?.let { onTrackClick(it, shuffled) }
+                    },
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    Icon(Icons.Default.Shuffle, contentDescription = stringResource(R.string.shuffle))
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 12.dp),
+            ) {
+                IconButton(
+                    onClick = { songs.firstOrNull()?.let { onTrackClick(it, songs) } },
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = stringResource(R.string.play),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun Long.toYtmDuration(): String {
+    if (this <= 0L) return ""
+    val totalSeconds = this / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
 }
 
 @Composable

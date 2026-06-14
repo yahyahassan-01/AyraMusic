@@ -287,6 +287,17 @@ class YtmRepository(
             result
         }
 
+    suspend fun getAlbum(
+        browseId: String,
+        countryCode: String,
+    ): Result<YtmAlbumDetail> =
+        runCatching {
+            val text = browse(browseId, countryCode)
+            val result = parseAlbumResponse(text)
+            Log.d(TAG, "getAlbum() browseId=$browseId parsed=${result.songs.size} songs")
+            result
+        }
+
     private fun getActiveCookie(): String {
         val account = accountRepository.getSelectedAccount()
         return account?.cookie.orEmpty()
@@ -798,6 +809,47 @@ class YtmRepository(
             Log.e(TAG, "parseHistoryResponse() failed", error)
             emptyList()
         }
+
+    private fun parseAlbumResponse(text: String): YtmAlbumDetail {
+        val root =
+            runCatching { json.parseToJsonElement(text) }.getOrElse { error ->
+                Log.e(TAG, "parseAlbumResponse() failed", error)
+                return YtmAlbumDetail(title = "Album")
+            }
+        val header =
+            root.findObjects("musicDetailHeaderRenderer").firstOrNull()
+                ?: root.findObjects("musicResponsiveHeaderRenderer").firstOrNull()
+        val title = header?.extractText("title").orEmpty().ifBlank { "Album" }
+        val subtitleRuns = header?.get("subtitle")?.findTextRuns().orEmpty()
+        val artist = subtitleRuns.firstOrNull { it.isNotBlank() && !YEAR_REGEX.containsMatchIn(it) }.orEmpty()
+        val year = subtitleRuns.firstOrNull { YEAR_REGEX.containsMatchIn(it) }.orEmpty()
+        val thumbnail = header?.findFirstThumbnail()
+        val songs =
+            root.findObjects("musicResponsiveListItemRenderer")
+                .mapNotNull { renderer -> parseAlbumSong(renderer, title, artist, thumbnail) }
+                .distinctBy { it.id }
+        return YtmAlbumDetail(title, artist, year, thumbnail, songs)
+    }
+
+    private fun parseAlbumSong(
+        renderer: JsonObject,
+        album: String,
+        albumArtist: String,
+        albumThumbnail: String?,
+    ): YtmSong? {
+        val item = parseMusicResponsiveItem(renderer) as? YtmItem.Song ?: return null
+        val durationText =
+            renderer["fixedColumns"]
+                ?.findObjects("musicResponsiveListItemFixedColumnRenderer")
+                ?.firstNotNullOfOrNull { it.extractText("text") }
+                .orEmpty()
+        return item.song.copy(
+            artist = item.song.artist.ifBlank { albumArtist },
+            album = album,
+            durationMs = durationText.parseDurationMs(),
+            thumbnailUrl = item.song.thumbnailUrl ?: albumThumbnail,
+        )
+    }
 
     private fun parseArtistResponse(text: String): List<YtmShelf> {
         val root =
@@ -1809,6 +1861,25 @@ class YtmRepository(
         return null
     }
 
+    private fun JsonElement.findTextRuns(): List<String> =
+        when (this) {
+            is JsonObject -> {
+                val runs =
+                    (this["runs"] as? JsonArray)
+                        ?.mapNotNull { it.findFirstString("text") }
+                        .orEmpty()
+                runs.ifEmpty { values.flatMap { it.findTextRuns() } }
+            }
+            is JsonArray -> flatMap { it.findTextRuns() }
+            else -> emptyList()
+        }
+
+    private fun String.parseDurationMs(): Long {
+        val parts = split(':').mapNotNull(String::toLongOrNull)
+        if (parts.size !in 2..3) return 0L
+        return parts.fold(0L) { total, part -> total * 60L + part } * 1000L
+    }
+
     private fun parseSearchSuggestions(text: String): List<String> =
         runCatching {
             json.parseToJsonElement(text)
@@ -1838,5 +1909,6 @@ class YtmRepository(
         const val FE_MUSIC_LIKED_PLAYLISTS = "FEmusic_liked_playlists"
         const val FE_MUSIC_MIXED_FOR_YOU = "FEmusic_mixed_for_you"
         const val FE_MUSIC_HISTORY = "FEmusic_history"
+        val YEAR_REGEX = Regex("""\b(?:19|20)\d{2}\b""")
     }
 }
