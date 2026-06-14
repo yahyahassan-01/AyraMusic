@@ -172,6 +172,7 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.haze)
     implementation(libs.okhttp)
+    implementation(libs.pipepipe.extractor)
     ksp(libs.androidx.room.compiler)
     add("debugVGMImplementation", project(":vgmstream-core"))
     add("debugVGMImplementation", project(":vgmstream-media3"))

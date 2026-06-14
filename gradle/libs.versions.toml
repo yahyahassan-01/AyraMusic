@@ -19,6 +19,7 @@ reorderable = "3.1.0"
 ktor = "3.3.3"
 haze = "1.7.2"
 okhttp = "5.3.2"
+pipepipe = "c3139c584d"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -55,6 +56,7 @@ ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-conte
 ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+pipepipe-extractor = { module = "com.github.maxrave-dev:PipePipeExtractor", version.ref = "pipepipe" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

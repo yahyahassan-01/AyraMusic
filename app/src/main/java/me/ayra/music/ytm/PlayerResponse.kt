@@ -1,6 +1,5 @@
 package me.ayra.music.ytm
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -17,8 +16,8 @@ data class PlayerResponse(
 
     @Serializable
     data class StreamingData(
-        @SerialName("adaptiveFormats") val adaptiveFormats: List<Format>,
-        @SerialName("expiresInSeconds") val expiresInSeconds: String? = null,
+        val adaptiveFormats: List<Format>,
+        val expiresInSeconds: String? = null,
     ) {
         @Serializable
         data class Format(
@@ -37,7 +36,6 @@ data class PlayerResponse(
             val approxDurationMs: String? = null,
             val audioSampleRate: String? = null,
             val audioChannels: Int? = null,
-            @SerialName("signatureCipher") val signatureCipher: String? = null,
         ) {
             val isAudio: Boolean
                 get() = width == null

@@ -23,7 +23,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.security.MessageDigest
-import java.util.regex.Pattern
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -57,8 +56,7 @@ class YtmRepository(
             val body = buildBrowseBody(HOME_BROWSE_ID, countryCode)
             val bodyStr = body.toString()
 
-            Log.d(TAG, "getHome() countryCode=$countryCode sapisidHash=${sapisidHash.take(30)}...")
-            Log.d(TAG, "getHome() cookie=${cookie.take(80)}...${cookie.takeLast(20)} (${cookie.length} chars)")
+            Log.d(TAG, "getHome() countryCode=$countryCode")
             Log.d(TAG, "getHome() request body: $bodyStr")
 
             val response =
@@ -274,9 +272,7 @@ class YtmRepository(
         val input = "$timestamp $sapisid https://music.youtube.com"
         val sha1 = MessageDigest.getInstance("SHA-1").digest(input.toByteArray())
         val hash = sha1.joinToString("") { "%02x".format(it) }
-        val result = "SAPISIDHASH ${timestamp}_$hash"
-        Log.d(TAG, "getSapisidHash() SAPISID=${sapisid.take(10)}... hash=${result.take(30)}...")
-        return result
+        return "SAPISIDHASH ${timestamp}_$hash"
     }
 
     private fun extractCookieValue(
@@ -1791,71 +1787,6 @@ class YtmRepository(
         client.close()
     }
 
-    private val poTokenChallengeRequestKey = "O43z0dpjhgX20SCx4KAo"
-
-    private suspend fun createPoTokenChallenge(): String? =
-        runCatching {
-            val response =
-                client.post("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/Create") {
-                    header("accept", "*/*")
-                    header("content-type", "application/json+protobuf")
-                    header("origin", "https://www.youtube.com")
-                    header("referer", "https://www.youtube.com/")
-                    header("x-goog-api-key", "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw")
-                    header("x-user-agent", "grpc-web-javascript/0.1")
-                    header(
-                        "User-Agent",
-                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                    )
-                    setBody("[\"$poTokenChallengeRequestKey\"]")
-                }
-            val body = response.bodyAsText()
-            Log.d(TAG, "createPoTokenChallenge() body=${body.take(200)}")
-            json
-                .parseToJsonElement(body)
-                .jsonArray
-                .getOrNull(1)
-                ?.jsonPrimitive
-                ?.content
-        }.getOrElse { e ->
-            Log.e(TAG, "createPoTokenChallenge() failed", e)
-            null
-        }
-
-    private suspend fun generatePoToken(challenge: String): String? =
-        runCatching {
-            val response =
-                client.post("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/GenerateIT") {
-                    header("accept", "*/*")
-                    header("content-type", "application/json+protobuf")
-                    header("origin", "https://www.youtube.com")
-                    header("referer", "https://www.youtube.com/")
-                    header("x-goog-api-key", "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw")
-                    header("x-user-agent", "grpc-web-javascript/0.1")
-                    header(
-                        "User-Agent",
-                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                    )
-                    setBody("[\"$poTokenChallengeRequestKey\", \"$challenge\"]")
-                }
-            val body = response.bodyAsText()
-            Log.d(TAG, "generatePoToken() body=${body.take(200)}")
-            json
-                .parseToJsonElement(body)
-                .jsonArray
-                .getOrNull(3)
-                ?.jsonPrimitive
-                ?.content
-        }.getOrElse { e ->
-            Log.e(TAG, "generatePoToken() failed", e)
-            null
-        }
-
-    private suspend fun getPoToken(): String? {
-        val challenge = createPoTokenChallenge() ?: return null
-        return generatePoToken(challenge)
-    }
-
     private fun getSignatureTimestamp(): Int {
         val now = java.time.Instant.now()
         val epoch = java.time.Instant.parse("1970-01-01T00:00:00Z")
@@ -1876,126 +1807,8 @@ class YtmRepository(
         runCatching {
             val sapisidHash = getSapisidHash(cookie)
             val signatureTimestamp = getSignatureTimestamp()
-            val poToken = getPoToken()
-            Log.d(TAG, "player() videoId=$videoId signatureTimestamp=$signatureTimestamp poToken=${poToken?.take(20)}...")
-
-            val iosResult = playerIos(videoId, cookie, sapisidHash, signatureTimestamp, poToken)
-            val iosResponse = iosResult.getOrNull()
-            if (iosResponse?.streamingData != null && iosResponse.playabilityStatus?.status == "OK") {
-                val hasDirectUrl = iosResponse.streamingData.adaptiveFormats.any { !it.url.isNullOrBlank() }
-                if (hasDirectUrl) {
-                    Log.d(TAG, "player() IOS success formats=${iosResponse.streamingData.adaptiveFormats.size}")
-                    return@runCatching iosResponse
-                }
-                Log.d(TAG, "player() IOS has formats but no direct URLs")
-            } else {
-                Log.d(TAG, "player() IOS failed status=${iosResponse?.playabilityStatus?.status}")
-            }
-
-            val androidResult = playerAndroidMusic(videoId, cookie, sapisidHash, poToken)
-            val androidResponse = androidResult.getOrNull()
-            if (androidResponse?.streamingData != null && androidResponse.playabilityStatus?.status == "OK") {
-                val hasDirectUrl = androidResponse.streamingData.adaptiveFormats.any { !it.url.isNullOrBlank() }
-                if (hasDirectUrl) {
-                    Log.d(TAG, "player() ANDROID_MUSIC success formats=${androidResponse.streamingData.adaptiveFormats.size}")
-                    return@runCatching androidResponse
-                }
-                Log.d(TAG, "player() ANDROID_MUSIC has formats but no direct URLs, trying WEB_REMIX")
-            } else {
-                Log.d(TAG, "player() ANDROID_MUSIC failed status=${androidResponse?.playabilityStatus?.status}")
-            }
-
-            playerWebRemix(videoId, cookie, sapisidHash, signatureTimestamp, poToken)
-        }
-
-    private suspend fun playerAndroidMusic(
-        videoId: String,
-        cookie: String,
-        sapisidHash: String,
-        poToken: String?,
-    ): Result<PlayerResponse> =
-        runCatching {
-            val body =
-                buildJsonObject {
-                    putJsonObject("context") {
-                        putJsonObject("client") {
-                            put("clientName", "ANDROID_MUSIC")
-                            put("clientVersion", "7.27.52")
-                            put("osName", "Android")
-                            put("osVersion", "11")
-                            put("hl", "en")
-                        }
-                    }
-                    put("videoId", videoId)
-                    put("contentCheckOk", true)
-                    put("racyCheckOk", true)
-                }.toString()
-
-            val response =
-                client.post("https://music.youtube.com/youtubei/v1/player?prettyPrint=false&key=AIzaSyAOghZGza2MQSZkY_zfZ370N-PUdXEo8AI") {
-                    header("Cookie", cookie)
-                    header("User-Agent", "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 11) gzip")
-                    header("X-Origin", "https://music.youtube.com")
-                    contentType(ContentType.Application.Json)
-                    setBody(body)
-                }
-
-            val respBody = response.bodyAsText()
-            Log.d(TAG, "playerAndroidMusic() status=${response.status} body=${respBody.take(300)}")
-            parsePlayerResponse(respBody, videoId)
-        }
-
-    private suspend fun playerIos(
-        videoId: String,
-        cookie: String,
-        sapisidHash: String,
-        signatureTimestamp: Int,
-        poToken: String?,
-    ): Result<PlayerResponse> =
-        runCatching {
-            val body =
-                buildJsonObject {
-                    putJsonObject("context") {
-                        putJsonObject("client") {
-                            put("clientName", "IOS")
-                            put("clientVersion", "19.45.4")
-                            put("deviceMake", "Apple")
-                            put("deviceModel", "iPhone16,2")
-                            put("hl", "en")
-                            put("osName", "iPhone")
-                            put("osVersion", "17.5.1.21F90")
-                            put("timeZone", "UTC")
-                            put("userAgent", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)")
-                        }
-                    }
-                    put("videoId", videoId)
-                    put("contentCheckOk", true)
-                    put("racyCheckOk", true)
-                    if (poToken != null) {
-                        putJsonObject("serviceIntegrityDimensions") {
-                            put("poToken", poToken)
-                        }
-                    }
-                }.toString()
-
-            val response =
-                client.post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false") {
-                    header("accept", "application/json")
-                    header("Host", "www.youtube.com")
-                    header("Origin", "https://www.youtube.com")
-                    header("Sec-Fetch-Mode", "navigate")
-                    header("Set-Cookie", cookie)
-                    header("X-Goog-Visitor-Id", "")
-                    header("X-YouTube-Client-Name", "5")
-                    header("X-YouTube-Client-Version", "19.45.4")
-                    header("User-Agent", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)")
-                    contentType(ContentType.Application.Json)
-                    setBody(body)
-                }
-
-            val respBody = response.bodyAsText()
-            Log.d(TAG, "playerIos() status=${response.status} body=${respBody.take(500)}")
-            parsePlayerResponse(respBody, videoId)
+            Log.d(TAG, "player() videoId=$videoId signatureTimestamp=$signatureTimestamp")
+            playerWebRemix(videoId, cookie, sapisidHash, signatureTimestamp)
         }
 
     private suspend fun playerWebRemix(
@@ -2003,7 +1816,6 @@ class YtmRepository(
         cookie: String,
         sapisidHash: String,
         signatureTimestamp: Int,
-        poToken: String?,
     ): PlayerResponse {
         val body =
             buildJsonObject {
@@ -2021,11 +1833,6 @@ class YtmRepository(
                     putJsonObject("contentPlaybackContext") {
                         put("html5Preference", "HTML5_PREF_WANTS")
                         put("signatureTimestamp", signatureTimestamp)
-                    }
-                }
-                if (poToken != null) {
-                    putJsonObject("serviceIntegrityDimensions") {
-                        put("poToken", poToken)
                     }
                 }
             }.toString()
@@ -2087,7 +1894,6 @@ class YtmRepository(
                                 approxDurationMs = obj["approxDurationMs"]?.jsonPrimitive?.content,
                                 audioSampleRate = obj["audioSampleRate"]?.jsonPrimitive?.content,
                                 audioChannels = obj["audioChannels"]?.jsonPrimitive?.content?.toIntOrNull(),
-                                signatureCipher = obj["signatureCipher"]?.jsonPrimitive?.content,
                             )
                         }.orEmpty()
                 PlayerResponse.StreamingData(
@@ -2120,53 +1926,22 @@ class YtmRepository(
         return result
     }
 
-    fun resolveAudioUrls(playerResponse: PlayerResponse): List<String> {
-        val formats = playerResponse.streamingData?.adaptiveFormats ?: return emptyList()
-        val audioFormats =
-            formats.filter { f ->
-                f.isAudio && (!f.url.isNullOrBlank() || !f.signatureCipher.isNullOrBlank())
-            }
-        val sorted = audioFormats.sortedByDescending { it.bitrate }
-        val preferred = sorted.filter { it.mimeType.contains("opus") || it.mimeType.contains("mp4a") }
-        return (preferred.ifEmpty { sorted }).mapNotNull { extractUrl(it) }
-    }
-
     suspend fun resolveAudioUrlsForVideo(
         playerResponse: PlayerResponse,
         videoId: String,
     ): List<String> {
         val formats = playerResponse.streamingData?.adaptiveFormats ?: return emptyList()
-        val hasSignatureCipher = formats.any { !it.signatureCipher.isNullOrBlank() }
-        if (hasSignatureCipher) {
-            Log.d(TAG, "resolveAudioUrlsForVideo() signatureCipher detected, initializing decoder")
-            initSignatureDecoder(videoId)
-        }
-        return resolveAudioUrls(playerResponse)
-    }
-
-    private fun extractUrl(format: PlayerResponse.StreamingData.Format): String? {
-        if (!format.url.isNullOrBlank()) return format.url
-        if (format.signatureCipher.isNullOrBlank()) return null
-        return SignatureDecoder.decipher(format.signatureCipher)
-    }
-
-    suspend fun initSignatureDecoder(videoId: String) {
-        withContext(Dispatchers.IO) {
-            try {
-                val pageUrl = "https://www.youtube.com/watch?v=$videoId"
-                val conn = java.net.URL(pageUrl).openConnection() as java.net.HttpURLConnection
-                val html = conn.inputStream.bufferedReader().readText()
-                conn.disconnect()
-                val pattern = Pattern.compile("/s/player/([\\w-]+)/player_ias\\.vflset/en_US/base\\.js")
-                val matcher = pattern.matcher(html)
-                if (matcher.find()) {
-                    val playerJsUrl = "https://www.youtube.com/s/player/${matcher.group(1)}/player_ias.vflset/en_US/base.js"
-                    SignatureDecoder.ensureInitialized(playerJsUrl)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "initSignatureDecoder failed: ${e.message}")
+        val extractedUrls =
+            withContext(Dispatchers.IO) {
+                PipePipeStreamResolver.resolve(videoId)
             }
-        }
+        val resolvedByItag =
+            formats
+                .filter(PlayerResponse.StreamingData.Format::isAudio)
+                .sortedByDescending { it.bitrate }
+                .mapNotNull { extractedUrls[it.itag] }
+        Log.d(TAG, "resolveAudioUrlsForVideo() merged ${resolvedByItag.size} PipePipe URLs by itag")
+        return resolvedByItag
     }
 
     suspend fun refreshAccount(cookie: String): AccountInfo? =
