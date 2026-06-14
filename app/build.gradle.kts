@@ -136,6 +136,11 @@ android {
                 res.srcDir("src/ytm/res")
             }
         }
+        listOf("debugVGM", "releaseVGM", "debugVGMYTM", "releaseVGMYTM").forEach { sourceSetName ->
+            getByName(sourceSetName) {
+                manifest.srcFile("src/vgm/AndroidManifest.xml")
+            }
+        }
         listOf("debug", "release", "debugVGM", "releaseVGM").forEach { sourceSetName ->
             getByName(sourceSetName) {
                 java.srcDir("src/nonYtm/java")

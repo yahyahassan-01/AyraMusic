@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -95,21 +96,19 @@ class HybridPlayer(
             }
         }
 
-    private val childListener = object : Player.Listener {
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            maybeAdvanceAfterEnded(playbackState)
-            invalidateStateOnApplicationThread()
+    private val childListener =
+        object : Player.Listener {
+            override fun onEvents(
+                player: Player,
+                events: Player.Events,
+            ) {
+                if (released || player !== activePlayer) return
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                    maybeAdvanceAfterEnded(player.playbackState)
+                }
+                invalidateStateOnApplicationThread()
+            }
         }
-
-        override fun onIsPlayingChanged(isPlaying: Boolean) = invalidateStateOnApplicationThread()
-
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            activePlayer?.let { this@HybridPlayer.playWhenReady = it.playWhenReady }
-            invalidateStateOnApplicationThread()
-        }
-
-        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = invalidateStateOnApplicationThread()
-    }
 
     init {
         exoPlayer.setAudioAttributes(musicAudioAttributes(), true)
@@ -146,6 +145,7 @@ class HybridPlayer(
             .setShuffleModeEnabled(shuffleModeEnabled)
             .setVolume(volume)
             .setPlaybackParameters(playbackParameters)
+            .setPlayerError(currentPlayer?.playerError)
             .build()
     }
 
@@ -318,6 +318,7 @@ class HybridPlayer(
     override fun handleRelease(): ListenableFuture<Any> {
         if (!released) {
             released = true
+            activePlayer = null
             exoPlayer.removeListener(childListener)
             vgmPlayer?.removeListener(childListener)
             preferences.unregisterSettingsListener(settingsListener)
@@ -331,10 +332,12 @@ class HybridPlayer(
     private fun openCurrentItem() {
         val item = synchronized(stateLock) { playlist.getOrNull(currentIndex) } ?: return
         val nextPlayer = playerFor(item)
+        Log.d(TAG, "openCurrentItem uri=${item.localConfiguration?.uri} player=${nextPlayer.javaClass.simpleName}")
         if (nextPlayer !== activePlayer) {
-            if (activePlayer === vgmPlayer) abandonVgmAudioFocus()
-            activePlayer?.stop()
+            val previousPlayer = activePlayer
             activePlayer = nextPlayer
+            if (previousPlayer === vgmPlayer) abandonVgmAudioFocus()
+            previousPlayer?.stop()
             clearSuppression()
             resumeAfterAudioFocusGain = false
         } else {
@@ -361,8 +364,9 @@ class HybridPlayer(
     }
 
     private fun stopChildren() {
-        activePlayer?.stop()
+        val player = activePlayer
         activePlayer = null
+        player?.stop()
         playWhenReady = false
         clearSuppression()
         resumeAfterAudioFocusGain = false
@@ -463,6 +467,10 @@ class HybridPlayer(
             adapterClass
                 .getConstructor(Context::class.java, settingsClass, Looper::class.java)
                 .newInstance(appContext, settings, looper) as Player
+        }.onSuccess {
+            Log.d(TAG, "VGM player created")
+        }.onFailure { error ->
+            Log.e(TAG, "Unable to create VGM player", error)
         }.getOrNull()
     }
 
@@ -571,6 +579,7 @@ class HybridPlayer(
     }
 
     private companion object {
+        const val TAG = "HybridPlayer"
         val AVAILABLE_COMMANDS: Player.Commands = Player.Commands.Builder()
             .add(Player.COMMAND_PLAY_PAUSE)
             .add(Player.COMMAND_PREPARE)
