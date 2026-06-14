@@ -15,6 +15,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -103,7 +104,6 @@ class YtmRepository(
             val bodyStr = body.toString()
 
             Log.d(TAG, "search() query=$query countryCode=$countryCode")
-            Log.d(TAG, "search() request body: $bodyStr")
 
             val response =
                 client.post(SEARCH_URL) {
@@ -122,7 +122,6 @@ class YtmRepository(
             val status = response.status
             val text = response.bodyAsText()
             Log.d(TAG, "search() response status=$status bodyLength=${text.length}")
-            Log.d(TAG, "search() response preview: ${text.take(500)}")
 
             if (status.value != 200) {
                 Log.e(TAG, "search() HTTP ${status.value}: ${text.take(1000)}")
@@ -138,56 +137,89 @@ class YtmRepository(
 
     suspend fun getLibrary(countryCode: String): Result<YtmLibraryResult> =
         runCatching {
-            val cookie = getActiveCookie()
-            val sapisidHash = getSapisidHash(cookie)
-            val body = buildBrowseBody("VLwl", countryCode)
-            val bodyStr = body.toString()
-
             Log.d(TAG, "getLibrary() countryCode=$countryCode")
-            Log.d(TAG, "getLibrary() request body: $bodyStr")
-
-            val response =
-                client.post(BROWSE_URL) {
-                    header("Cookie", cookie)
-                    header("Authorization", sapisidHash)
-                    header("X-Origin", "https://music.youtube.com")
-                    header("X-Goog-Visitor-Id", getVisitorId())
-                    header("X-YouTube-Client-Name", "67")
-                    header("X-YouTube-Client-Version", CLIENT_VERSION)
-                    header("Referer", "https://music.youtube.com/")
-                    header("Origin", "https://music.youtube.com")
-                    contentType(ContentType.Application.Json)
-                    setBody(bodyStr)
-                }
-
-            val status = response.status
-            val text = response.bodyAsText()
-            Log.d(TAG, "getLibrary() response status=$status bodyLength=${text.length}")
-            Log.d(TAG, "getLibrary() response preview: ${text.take(500)}")
-
-            if (status.value != 200) {
-                Log.e(TAG, "getLibrary() HTTP ${status.value}: ${text.take(1000)}")
-            }
-
-            val result = parseLibraryResponse(text)
+            val playlists = parseLibraryResponse(browse(FE_MUSIC_LIKED_PLAYLISTS, countryCode))
+            val mixes = parseLibraryResponse(browse(FE_MUSIC_MIXED_FOR_YOU, countryCode))
+            val recentSongs =
+                runCatching { parseHistoryResponse(browse(FE_MUSIC_HISTORY, countryCode)) }
+                    .onFailure { Log.w(TAG, "getLibrary() history unavailable", it) }
+                    .getOrDefault(emptyList())
+            val result =
+                YtmLibraryResult(
+                    playlists = playlists.playlists,
+                    likedMusic = playlists.likedMusic,
+                    mixes = (mixes.mixes + mixes.playlists).distinctBy { it.id },
+                    recentSongs = recentSongs,
+                )
             Log.d(
                 TAG,
-                "getLibrary() parsed: playlists=${result.playlists.size} likedMusic=${result.likedMusic != null} mixes=${result.mixes.size}",
+                "getLibrary() parsed: playlists=${result.playlists.size} likedMusic=${result.likedMusic != null} " +
+                    "mixes=${result.mixes.size} recentSongs=${result.recentSongs.size}",
             )
             result
         }
 
+    suspend fun getSearchSuggestions(
+        input: String,
+        countryCode: String,
+    ): Result<List<String>> =
+        runCatching {
+            if (input.isBlank()) return@runCatching emptyList()
+            val cookie = getActiveCookie()
+            val response =
+                client.post("https://music.youtube.com/youtubei/v1/music/get_search_suggestions") {
+                    header("Cookie", cookie)
+                    header("Authorization", getSapisidHash(cookie))
+                    header("X-Origin", "https://music.youtube.com")
+                    header("X-YouTube-Client-Name", "67")
+                    header("X-YouTube-Client-Version", CLIENT_VERSION)
+                    header("Referer", "https://music.youtube.com/")
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        buildJsonObject {
+                            putJsonObject("context") { put("client", buildClientContext(countryCode)) }
+                            put("input", input)
+                        }.toString(),
+                    )
+                }
+            parseSearchSuggestions(response.bodyAsText())
+        }
+
+    private suspend fun browse(
+        browseId: String,
+        countryCode: String,
+    ): String {
+        val cookie = getActiveCookie()
+        val response =
+            client.post(BROWSE_URL) {
+                header("Cookie", cookie)
+                header("Authorization", getSapisidHash(cookie))
+                header("X-Origin", "https://music.youtube.com")
+                header("X-Goog-Visitor-Id", getVisitorId())
+                header("X-YouTube-Client-Name", "67")
+                header("X-YouTube-Client-Version", CLIENT_VERSION)
+                header("Referer", "https://music.youtube.com/")
+                header("Origin", "https://music.youtube.com")
+                contentType(ContentType.Application.Json)
+                setBody(buildBrowseBody(browseId, countryCode).toString())
+            }
+        val text = response.bodyAsText()
+        if (response.status.value != 200) error("Browse $browseId failed: HTTP ${response.status.value}")
+        return text
+    }
+
     suspend fun getPlaylist(
         browseId: String,
         countryCode: String,
-    ): Result<List<YtmSong>> =
+    ): Result<YtmPlaylistDetail> =
         runCatching {
+            val normalizedBrowseId = browseId.takeIf { it.startsWith("VL") } ?: "VL$browseId"
             val cookie = getActiveCookie()
             val sapisidHash = getSapisidHash(cookie)
-            val body = buildBrowseBody(browseId, countryCode)
+            val body = buildBrowseBody(normalizedBrowseId, countryCode)
             val bodyStr = body.toString()
 
-            Log.d(TAG, "getPlaylist() browseId=$browseId countryCode=$countryCode")
+            Log.d(TAG, "getPlaylist() browseId=$normalizedBrowseId countryCode=$countryCode")
 
             val response =
                 client.post(BROWSE_URL) {
@@ -212,7 +244,7 @@ class YtmRepository(
             }
 
             val result = parsePlaylistResponse(text)
-            Log.d(TAG, "getPlaylist() parsed: ${result.size} songs")
+            Log.d(TAG, "getPlaylist() parsed: ${result.songs.size} songs")
             result
         }
 
@@ -257,9 +289,7 @@ class YtmRepository(
 
     private fun getActiveCookie(): String {
         val account = accountRepository.getSelectedAccount()
-        val cookie = account?.cookie.orEmpty()
-        Log.d(TAG, "getActiveCookie() account=${account?.email ?: "none"} cookieLength=${cookie.length}")
-        return cookie
+        return account?.cookie.orEmpty()
     }
 
     private fun getSapisidHash(cookie: String): String {
@@ -290,7 +320,7 @@ class YtmRepository(
 
     private fun buildClientContext(countryCode: String): JsonObject =
         buildJsonObject {
-            put("clientName", "WEB")
+            put("clientName", "WEB_REMIX")
             put("clientVersion", CLIENT_VERSION)
             put("hl", "en")
             put("gl", countryCode)
@@ -672,130 +702,30 @@ class YtmRepository(
             return YtmSearchResult()
         }
 
-        val contents =
-            root["contents"]
-                ?.jsonObject
-                ?.get("twoColumnSearchResultsRenderer")
-                ?.jsonObject
-                ?.get("primaryContents")
-                ?.jsonObject
-                ?.get("sectionListRenderer")
-                ?.jsonObject
-                ?.get("contents")
-                ?.jsonArray
-
-        if (contents == null) {
-            Log.w(TAG, "parseSearchResponse() could not navigate to search contents")
-            return YtmSearchResult()
-        }
-
-        Log.d(TAG, "parseSearchResponse() found ${contents.size} sections")
-
         val songs = mutableListOf<YtmSong>()
         val albums = mutableListOf<YtmAlbum>()
         val artists = mutableListOf<YtmArtist>()
         val playlists = mutableListOf<YtmPlaylist>()
 
-        contents.forEach { section ->
-            val musicResults = section.jsonObject?.get("musicShelfRenderer")?.jsonObject
-            if (musicResults != null) {
-                val items = musicResults["contents"]?.jsonArray ?: return@forEach
-                items.forEach { item ->
-                    val musicResponsive = item.jsonObject?.get("musicResponsiveListItemRenderer")?.jsonObject ?: return@forEach
-                    val flexColumns = musicResponsive["flexColumns"]?.jsonArray ?: return@forEach
-                    val title =
-                        flexColumns
-                            .getOrNull(
-                                0,
-                            )?.jsonObject
-                            ?.get(
-                                "musicResponsiveListItemFlexColumnRenderer",
-                            )?.jsonObject
-                            ?.get(
-                                "text",
-                            )?.jsonObject
-                            ?.get("runs")
-                            ?.jsonArray
-                            ?.getOrNull(0)
-                            ?.jsonObject
-                            ?.get("text")
-                            ?.jsonPrimitive
-                            ?.content
-                            ?: ""
-                    val subtitle =
-                        flexColumns
-                            .getOrNull(
-                                1,
-                            )?.jsonObject
-                            ?.get(
-                                "musicResponsiveListItemFlexColumnRenderer",
-                            )?.jsonObject
-                            ?.get("text")
-                            ?.jsonObject
-                            ?.get("runs")
-                            ?.jsonArray
-                            ?.joinToString("") {
-                                it.jsonObject["text"]?.jsonPrimitive?.content
-                                    ?: ""
-                            }
-                            ?: ""
-                    val thumbnail =
-                        musicResponsive["thumbnail"]
-                            ?.jsonObject
-                            ?.get(
-                                "musicThumbnailRenderer",
-                            )?.jsonObject
-                            ?.get(
-                                "thumbnail",
-                            )?.jsonObject
-                            ?.get("thumbnails")
-                            ?.jsonArray
-                            ?.lastOrNull()
-                            ?.jsonObject
-                            ?.get("url")
-                            ?.jsonPrimitive
-                            ?.content
-                    val navigationEndpoint =
-                        musicResponsive["overlay"]
-                            ?.jsonObject
-                            ?.get(
-                                "musicItemThumbnailOverlayRenderer",
-                            )?.jsonObject
-                            ?.get(
-                                "content",
-                            )?.jsonObject
-                            ?.get(
-                                "musicPlayButtonRenderer",
-                            )?.jsonObject
-                            ?.get("playNavigationEndpoint")
-                            ?.jsonObject
-                            ?.get("watchEndpoint")
-                            ?.jsonObject
-                    val videoId = navigationEndpoint?.get("videoId")?.jsonPrimitive?.content
-                    val browseId =
-                        navigationEndpoint
-                            ?.get("browseEndpoint")
-                            ?.jsonObject
-                            ?.get("browseId")
-                            ?.jsonPrimitive
-                            ?.content
-
-                    if (videoId != null) {
-                        songs.add(YtmSong(id = videoId, title = title, artist = subtitle, thumbnailUrl = thumbnail, videoId = videoId))
-                    } else if (browseId?.startsWith("MPRE") == true) {
-                        albums.add(YtmAlbum(id = browseId, title = title, artist = subtitle, thumbnailUrl = thumbnail, browseId = browseId))
-                    } else if (browseId?.startsWith("UC") == true) {
-                        artists.add(YtmArtist(id = browseId, name = title, thumbnailUrl = thumbnail, browseId = browseId))
-                    } else if (browseId != null) {
-                        playlists.add(
-                            YtmPlaylist(id = browseId, title = title, subtitle = subtitle, thumbnailUrl = thumbnail, browseId = browseId),
-                        )
-                    }
-                }
+        val items =
+            root.findObjects("musicResponsiveListItemRenderer").mapNotNull(::parseMusicResponsiveItem) +
+                root.findObjects("musicTwoRowItemRenderer").mapNotNull(::parseMusicTwoRowItem)
+        Log.d(TAG, "parseSearchResponse() found ${items.size} responsive items")
+        items.forEach { item ->
+            when (item) {
+                is YtmItem.Song -> songs += item.song
+                is YtmItem.Album -> albums += item.album
+                is YtmItem.Artist -> artists += item.artist
+                is YtmItem.Playlist -> playlists += item.playlist
             }
         }
 
-        return YtmSearchResult(songs = songs, albums = albums, artists = artists, playlists = playlists)
+        return YtmSearchResult(
+            songs = songs.distinctBy { it.id },
+            albums = albums.distinctBy { it.id },
+            artists = artists.distinctBy { it.id },
+            playlists = playlists.distinctBy { it.id },
+        )
     }
 
     private fun parseLibraryResponse(text: String): YtmLibraryResult {
@@ -811,258 +741,63 @@ class YtmRepository(
             return YtmLibraryResult()
         }
 
-        val contents =
-            root["contents"]
-                ?.jsonObject
-                ?.get("singleColumnBrowseResultsRenderer")
-                ?.jsonObject
-                ?.get("tabs")
-                ?.jsonArray
-                ?.getOrNull(0)
-                ?.jsonObject
-                ?.get("tabRenderer")
-                ?.jsonObject
-                ?.get("content")
-                ?.jsonObject
-                ?.get("sectionListRenderer")
-                ?.jsonObject
-                ?.get("contents")
-                ?.jsonArray
-
-        if (contents == null) {
-            Log.w(TAG, "parseLibraryResponse() could not navigate to library contents")
-            return YtmLibraryResult()
-        }
-
-        Log.d(TAG, "parseLibraryResponse() found ${contents.size} sections")
-
-        val playlists = mutableListOf<YtmPlaylist>()
-        var likedMusic: YtmPlaylist? = null
-        val mixes = mutableListOf<YtmPlaylist>()
-
-        contents.forEach { section ->
-            val musicShelf = section.jsonObject?.get("musicShelfRenderer")?.jsonObject ?: return@forEach
-            val items = musicShelf["contents"]?.jsonArray ?: return@forEach
-            items.forEach { item ->
-                val musicItem = item.jsonObject?.get("musicResponsiveListItemRenderer")?.jsonObject ?: return@forEach
-                val flexColumns = musicItem["flexColumns"]?.jsonArray ?: return@forEach
-                val title =
-                    flexColumns
-                        .getOrNull(
-                            0,
-                        )?.jsonObject
-                        ?.get(
-                            "musicResponsiveListItemFlexColumnRenderer",
-                        )?.jsonObject
-                        ?.get(
-                            "text",
-                        )?.jsonObject
-                        ?.get("runs")
-                        ?.jsonArray
-                        ?.getOrNull(0)
-                        ?.jsonObject
-                        ?.get("text")
-                        ?.jsonPrimitive
-                        ?.content
-                        ?: ""
-                val subtitle =
-                    flexColumns
-                        .getOrNull(
-                            1,
-                        )?.jsonObject
-                        ?.get(
-                            "musicResponsiveListItemFlexColumnRenderer",
-                        )?.jsonObject
-                        ?.get("text")
-                        ?.jsonObject
-                        ?.get("runs")
-                        ?.jsonArray
-                        ?.joinToString("") {
-                            it.jsonObject["text"]?.jsonPrimitive?.content
-                                ?: ""
-                        }
-                        ?: ""
-                val thumbnail =
-                    musicItem["thumbnail"]
-                        ?.jsonObject
-                        ?.get(
-                            "musicThumbnailRenderer",
-                        )?.jsonObject
-                        ?.get(
-                            "thumbnail",
-                        )?.jsonObject
-                        ?.get("thumbnails")
-                        ?.jsonArray
-                        ?.lastOrNull()
-                        ?.jsonObject
-                        ?.get("url")
-                        ?.jsonPrimitive
-                        ?.content
-                val browseId =
-                    musicItem["overlay"]
-                        ?.jsonObject
-                        ?.get(
-                            "musicItemThumbnailOverlayRenderer",
-                        )?.jsonObject
-                        ?.get(
-                            "content",
-                        )?.jsonObject
-                        ?.get(
-                            "musicPlayButtonRenderer",
-                        )?.jsonObject
-                        ?.get(
-                            "playNavigationEndpoint",
-                        )?.jsonObject
-                        ?.get("watchEndpoint")
-                        ?.jsonObject
-                        ?.get("browseId")
-                        ?.jsonPrimitive
-                        ?.content
-
-                if (browseId != null) {
-                    val playlist =
-                        YtmPlaylist(id = browseId, title = title, subtitle = subtitle, thumbnailUrl = thumbnail, browseId = browseId)
-                    if (title.equals("Liked Music", ignoreCase = true)) {
-                        likedMusic = playlist
-                    } else if (title.contains("Mix", ignoreCase = true)) {
-                        mixes.add(playlist)
-                    } else {
-                        playlists.add(playlist)
-                    }
-                }
-            }
-        }
+        val parsed =
+            (
+                root.findObjects("musicResponsiveListItemRenderer").mapNotNull(::parseMusicResponsiveItem) +
+                    root.findObjects("musicTwoRowItemRenderer").mapNotNull(::parseMusicTwoRowItem)
+            )
+                .filterIsInstance<YtmItem.Playlist>()
+                .map { it.playlist }
+                .distinctBy { it.id }
+        Log.d(TAG, "parseLibraryResponse() found ${parsed.size} playlists")
+        val likedMusic = parsed.firstOrNull { it.id in setOf("VLLM", "VLSE") || it.title.equals("Liked Music", true) }
+        val mixes = parsed.filter { it.title.contains("Mix", true) }
+        val playlists = parsed.filterNot { it == likedMusic || it in mixes }
 
         return YtmLibraryResult(playlists = playlists, likedMusic = likedMusic, mixes = mixes)
     }
 
-    private fun parsePlaylistResponse(text: String): List<YtmSong> {
+    private fun parsePlaylistResponse(text: String): YtmPlaylistDetail {
         val root =
             runCatching { json.parseToJsonElement(text).jsonObject }.getOrElse { e ->
                 Log.e(TAG, "parsePlaylistResponse() JSON parse failed: ${e.message}")
-                return emptyList()
+                return YtmPlaylistDetail(title = "Playlist")
             }
 
         if (root.containsKey("error")) {
             val error = root["error"]?.jsonObject
             Log.e(TAG, "parsePlaylistResponse() API error: ${error?.get("message")?.jsonPrimitive?.content}")
-            return emptyList()
+            return YtmPlaylistDetail(title = "Playlist")
         }
 
-        val contents =
-            root["contents"]
-                ?.jsonObject
-                ?.get("twoColumnBrowseResultsRenderer")
-                ?.jsonObject
-                ?.get("tabs")
-                ?.jsonArray
-                ?.getOrNull(0)
-                ?.jsonObject
-                ?.get("tabRenderer")
-                ?.jsonObject
-                ?.get("content")
-                ?.jsonObject
-                ?.get("sectionListRenderer")
-                ?.jsonObject
-                ?.get("contents")
-                ?.jsonArray
-                ?.getOrNull(0)
-                ?.jsonObject
-                ?.get("musicPlaylistShelfRenderer")
-                ?.jsonObject
-                ?.get("contents")
-                ?.jsonArray
-
-        if (contents == null) {
-            Log.w(TAG, "parsePlaylistResponse() could not navigate to playlist contents")
-            return emptyList()
-        }
-
-        Log.d(TAG, "parsePlaylistResponse() found ${contents.size} items")
-
-        val songs = mutableListOf<YtmSong>()
-        contents.forEach { item ->
-            val musicItem = item.jsonObject?.get("musicResponsiveListItemRenderer")?.jsonObject ?: return@forEach
-            val flexColumns = musicItem["flexColumns"]?.jsonArray ?: return@forEach
-            val title =
-                flexColumns
-                    .getOrNull(
-                        0,
-                    )?.jsonObject
-                    ?.get(
-                        "musicResponsiveListItemFlexColumnRenderer",
-                    )?.jsonObject
-                    ?.get(
-                        "text",
-                    )?.jsonObject
-                    ?.get("runs")
-                    ?.jsonArray
-                    ?.getOrNull(0)
-                    ?.jsonObject
-                    ?.get("text")
-                    ?.jsonPrimitive
-                    ?.content
-                    ?: ""
-            val subtitle =
-                flexColumns
-                    .getOrNull(
-                        1,
-                    )?.jsonObject
-                    ?.get(
-                        "musicResponsiveListItemFlexColumnRenderer",
-                    )?.jsonObject
-                    ?.get("text")
-                    ?.jsonObject
-                    ?.get("runs")
-                    ?.jsonArray
-                    ?.joinToString("") {
-                        it.jsonObject["text"]?.jsonPrimitive?.content
-                            ?: ""
-                    }
-                    ?: ""
-            val thumbnail =
-                musicItem["thumbnail"]
-                    ?.jsonObject
-                    ?.get(
-                        "musicThumbnailRenderer",
-                    )?.jsonObject
-                    ?.get(
-                        "thumbnail",
-                    )?.jsonObject
-                    ?.get("thumbnails")
-                    ?.jsonArray
-                    ?.lastOrNull()
-                    ?.jsonObject
-                    ?.get("url")
-                    ?.jsonPrimitive
-                    ?.content
-            val videoId =
-                musicItem["overlay"]
-                    ?.jsonObject
-                    ?.get(
-                        "musicItemThumbnailOverlayRenderer",
-                    )?.jsonObject
-                    ?.get(
-                        "content",
-                    )?.jsonObject
-                    ?.get(
-                        "musicPlayButtonRenderer",
-                    )?.jsonObject
-                    ?.get(
-                        "playNavigationEndpoint",
-                    )?.jsonObject
-                    ?.get("watchEndpoint")
-                    ?.jsonObject
-                    ?.get("videoId")
-                    ?.jsonPrimitive
-                    ?.content
-
-            if (videoId != null) {
-                songs.add(YtmSong(id = videoId, title = title, artist = subtitle, thumbnailUrl = thumbnail, videoId = videoId))
-            }
-        }
-        return songs
+        val songs =
+            root.findObjects("musicResponsiveListItemRenderer")
+                .mapNotNull(::parseMusicResponsiveItem)
+                .filterIsInstance<YtmItem.Song>()
+                .map { it.song }
+        Log.d(TAG, "parsePlaylistResponse() found ${songs.size} songs")
+        val header =
+            root.findObjects("musicDetailHeaderRenderer").firstOrNull()
+                ?: root.findObjects("musicResponsiveHeaderRenderer").firstOrNull()
+        val title = header?.extractText("title").orEmpty().ifBlank { "Playlist" }
+        val subtitle = header?.extractText("subtitle").orEmpty()
+        val thumbnail = header?.findFirstThumbnail()
+        return YtmPlaylistDetail(title, subtitle, thumbnail, songs.distinctBy { it.id })
     }
+
+    private fun parseHistoryResponse(text: String): List<YtmSong> =
+        runCatching {
+            val root = json.parseToJsonElement(text)
+            root.findObjects("musicResponsiveListItemRenderer")
+                .mapNotNull(::parseMusicResponsiveItem)
+                .filterIsInstance<YtmItem.Song>()
+                .map { it.song }
+                .distinctBy { it.id }
+                .take(50)
+        }.getOrElse { error ->
+            Log.e(TAG, "parseHistoryResponse() failed", error)
+            emptyList()
+        }
 
     private fun parseArtistResponse(text: String): List<YtmShelf> {
         val root =
@@ -1574,23 +1309,20 @@ class YtmRepository(
 
     private fun parseMusicResponsiveItem(renderer: JsonObject): YtmItem? {
         val flexColumns = renderer["flexColumns"]?.jsonArray ?: return null
-        val title =
+        val titleRun =
             flexColumns
-                .getOrNull(
-                    0,
-                )?.jsonObject
-                ?.get(
-                    "musicResponsiveListItemFlexColumnRenderer",
-                )?.jsonObject
+                .getOrNull(0)
+                ?.jsonObject
+                ?.get("musicResponsiveListItemFlexColumnRenderer")
+                ?.jsonObject
                 ?.get("text")
                 ?.jsonObject
                 ?.get("runs")
                 ?.jsonArray
                 ?.getOrNull(0)
                 ?.jsonObject
-                ?.get("text")
-                ?.jsonPrimitive
-                ?.content
+        val title =
+            titleRun?.get("text")?.jsonPrimitive?.content
                 ?: ""
         val subtitle =
             flexColumns
@@ -1626,51 +1358,15 @@ class YtmRepository(
                 ?.jsonPrimitive
                 ?.content
         val videoId =
-            renderer["overlay"]
-                ?.jsonObject
-                ?.get(
-                    "musicItemThumbnailOverlayRenderer",
-                )?.jsonObject
-                ?.get(
-                    "content",
-                )?.jsonObject
-                ?.get(
-                    "musicPlayButtonRenderer",
-                )?.jsonObject
-                ?.get("playNavigationEndpoint")
-                ?.jsonObject
-                ?.get("watchEndpoint")
-                ?.jsonObject
-                ?.get("videoId")
-                ?.jsonPrimitive
-                ?.content
+            titleRun?.get("navigationEndpoint")?.findFirstString("videoId")
+                ?: renderer["overlay"]?.findFirstString("videoId")
         val browseId =
-            renderer["overlay"]
-                ?.jsonObject
-                ?.get(
-                    "musicItemThumbnailOverlayRenderer",
-                )?.jsonObject
-                ?.get(
-                    "content",
-                )?.jsonObject
-                ?.get(
-                    "musicPlayButtonRenderer",
-                )?.jsonObject
-                ?.get("playNavigationEndpoint")
-                ?.jsonObject
-                ?.get("watchEndpoint")
-                ?.jsonObject
-                ?.get("browseId")
-                ?.jsonPrimitive
-                ?.content
+            titleRun?.get("navigationEndpoint")?.findFirstString("browseId")
+        val playlistId =
+            titleRun?.get("navigationEndpoint")?.findFirstString("playlistId")
+                ?: renderer["overlay"]?.findFirstString("playlistId")
 
         return when {
-            videoId != null -> {
-                YtmItem.Song(
-                    YtmSong(id = videoId, title = title, artist = subtitle, thumbnailUrl = thumbnail, videoId = videoId),
-                )
-            }
-
             browseId?.startsWith(
                 "MPRE",
             ) == true -> {
@@ -1688,6 +1384,18 @@ class YtmRepository(
             browseId != null -> {
                 YtmItem.Playlist(
                     YtmPlaylist(id = browseId, title = title, subtitle = subtitle, thumbnailUrl = thumbnail, browseId = browseId),
+                )
+            }
+
+            videoId != null -> {
+                YtmItem.Song(
+                    YtmSong(id = videoId, title = title, artist = subtitle, thumbnailUrl = thumbnail, videoId = videoId),
+                )
+            }
+
+            playlistId != null -> {
+                YtmItem.Playlist(
+                    YtmPlaylist(id = playlistId, title = title, subtitle = subtitle, thumbnailUrl = thumbnail, browseId = playlistId),
                 )
             }
 
@@ -2043,10 +1751,83 @@ class YtmRepository(
         return null
     }
 
+    private fun JsonElement.findObjects(key: String): List<JsonObject> {
+        val results = mutableListOf<JsonObject>()
+        fun visit(element: JsonElement) {
+            when (element) {
+                is JsonObject -> {
+                    element[key]?.let { value ->
+                        if (value is JsonObject) results += value
+                    }
+                    element.values.forEach(::visit)
+                }
+                is JsonArray -> element.forEach(::visit)
+                else -> Unit
+            }
+        }
+        visit(this)
+        return results
+    }
+
+    private fun JsonElement.findFirstString(key: String): String? {
+        when (this) {
+            is JsonObject -> {
+                this[key]?.let { value ->
+                    runCatching { value.jsonPrimitive.content }.getOrNull()?.let { return it }
+                }
+                values.forEach { child -> child.findFirstString(key)?.let { return it } }
+            }
+            is JsonArray -> forEach { child -> child.findFirstString(key)?.let { return it } }
+            else -> Unit
+        }
+        return null
+    }
+
+    private fun JsonObject.extractText(key: String): String? {
+        val element = this[key] ?: return null
+        val runs = (element as? JsonObject)?.get("runs") as? JsonArray
+        return runs
+            ?.joinToString("") { it.findFirstString("text").orEmpty() }
+            ?.takeIf(String::isNotBlank)
+            ?: element.findFirstString("text")
+            ?: element.findFirstString("content")
+    }
+
+    private fun JsonElement.findFirstThumbnail(): String? {
+        when (this) {
+            is JsonObject -> {
+                val thumbnails = this["thumbnails"] as? JsonArray
+                thumbnails
+                    ?.lastOrNull()
+                    ?.findFirstString("url")
+                    ?.let { return it }
+                values.forEach { child -> child.findFirstThumbnail()?.let { return it } }
+            }
+            is JsonArray -> forEach { child -> child.findFirstThumbnail()?.let { return it } }
+            else -> Unit
+        }
+        return null
+    }
+
+    private fun parseSearchSuggestions(text: String): List<String> =
+        runCatching {
+            json.parseToJsonElement(text)
+                .findObjects("searchSuggestionRenderer")
+                .mapNotNull { renderer ->
+                    renderer["suggestion"]
+                        ?.jsonObject
+                        ?.get("runs")
+                        ?.jsonArray
+                        ?.joinToString("") { it.jsonObject["text"]?.jsonPrimitive?.content.orEmpty() }
+                        ?.takeIf(String::isNotBlank)
+                }.distinct()
+                .take(8)
+        }.getOrElse { emptyList() }
+
     companion object {
         const val TAG = "YtmRepo"
         const val CLIENT_NAME = "WEB_REMIX"
-        const val CLIENT_VERSION = "1.20000101"
+        const val CLIENT_VERSION = "1.20260304.03.00"
         const val USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -2054,5 +1835,8 @@ class YtmRepository(
         const val SEARCH_URL = "https://music.youtube.com/youtubei/v1/search"
         const val ACCOUNT_MENU_URL = "https://music.youtube.com/youtubei/v1/account/account_menu"
         const val HOME_BROWSE_ID = "FEmusic_home"
+        const val FE_MUSIC_LIKED_PLAYLISTS = "FEmusic_liked_playlists"
+        const val FE_MUSIC_MIXED_FOR_YOU = "FEmusic_mixed_for_you"
+        const val FE_MUSIC_HISTORY = "FEmusic_history"
     }
 }

@@ -69,6 +69,8 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
@@ -140,8 +142,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -268,7 +272,7 @@ private const val FOLDER_TREE_EXTERNAL = "External storage"
 private const val FOLDER_TREE_NAV_DUR = 280
 private const val ALBUM_SNAP_EXPAND_THRESHOLD = 0.35f
 private const val ALBUM_SNAP_FLING_DELTA_PX = 72
-private const val FANCY_TAB_CONTENT_ALPHA = 0.5f
+const val FANCY_TAB_CONTENT_ALPHA = 0.5f
 private const val FANCY_TAB_CONTENT_ALPHA_TRANSPARENT = 0.0f
 private val HOME_TAB_WIDTH = 104.dp
 private val MINI_PLAYER_RESERVED_BOTTOM = 116.dp
@@ -615,6 +619,7 @@ private fun DetailHost(
                 onArtistClick = onArtistClick,
                 onAlbumClick = onAlbumClick,
                 onNavigate = onNavigate,
+                onYtmTrackClick = onYtmTrackClick,
                 modifier = modifier,
             )
         }
@@ -853,11 +858,20 @@ private fun DetailHost(
 
         is MainRoute.YtmArtist,
         is MainRoute.YtmAlbum,
-        is MainRoute.YtmPlaylist,
         -> {
             me.ayra.music.ytm.YtmDetailPlaceholder(
                 route = route,
                 onBack = onBack,
+                modifier = modifier,
+            )
+        }
+
+        is MainRoute.YtmPlaylist -> {
+            me.ayra.music.ytm.YtmPlaylistDetailScreen(
+                browseId = route.browseId,
+                onBack = onBack,
+                onTrackClick = onYtmTrackClick,
+                fancyBackgroundEnabled = fancyBackgroundEnabled,
                 modifier = modifier,
             )
         }
@@ -1337,10 +1351,13 @@ private fun SearchScreen(
     onArtistClick: (ArtistGroup) -> Unit,
     onAlbumClick: (AlbumGroup) -> Unit,
     onNavigate: (MainRoute) -> Unit = {},
+    onYtmTrackClick: (me.ayra.music.ytm.YtmSong, List<me.ayra.music.ytm.YtmSong>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var submittedYtmQuery by rememberSaveable { mutableStateOf("") }
     var selectedSearchTab by rememberSaveable { mutableIntStateOf(0) }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val normalizedQuery = query.trim()
     val trackResults =
         if (normalizedQuery.isBlank()) {
@@ -1397,6 +1414,14 @@ private fun SearchScreen(
                 placeholder = {
                     Text(stringResource(R.string.search), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions =
+                    KeyboardActions(
+                        onSearch = {
+                            if (selectedSearchTab == 1) submittedYtmQuery = normalizedQuery
+                            keyboardController?.hide()
+                        },
+                    ),
                 colors =
                     TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
@@ -1405,7 +1430,16 @@ private fun SearchScreen(
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
             )
-            IconButton(onClick = { if (query.isBlank()) onBack() else query = "" }) {
+            IconButton(
+                onClick = {
+                    if (query.isBlank()) {
+                        onBack()
+                    } else {
+                        query = ""
+                        submittedYtmQuery = ""
+                    }
+                },
+            ) {
                 Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close), tint = MaterialTheme.colorScheme.primary)
             }
         }
@@ -1419,8 +1453,15 @@ private fun SearchScreen(
 
         if (youtubeMusicEnabled && selectedSearchTab == 1) {
             YtmFeature.YtmSearchScreen(
-                query = normalizedQuery,
+                query = submittedYtmQuery,
+                suggestionInput = normalizedQuery,
+                onSuggestionSelected = { suggestion ->
+                    query = suggestion
+                    submittedYtmQuery = suggestion
+                    keyboardController?.hide()
+                },
                 onNavigate = onNavigate,
+                onTrackClick = onYtmTrackClick,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

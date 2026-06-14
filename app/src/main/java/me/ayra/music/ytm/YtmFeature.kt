@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,9 +39,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
@@ -84,11 +87,14 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.ayra.music.BuildConfig
 import me.ayra.music.LibraryState
 import me.ayra.music.PlaylistGroup
 import me.ayra.music.R
+import me.ayra.music.Track
+import me.ayra.music.ui.home.FANCY_TAB_CONTENT_ALPHA
 import me.ayra.music.ui.navigation.MainRoute
 import me.ayra.music.ui.player.AlbumArt
 import me.ayra.music.util.AppEvents
@@ -401,6 +407,7 @@ object YtmFeature {
                 YoutubeLibraryScreen(
                     library = library,
                     onNavigate = onNavigate,
+                    onYtmTrackClick = onYtmTrackClick,
                     fancyBackgroundEnabled = fancyBackgroundEnabled,
                     modifier = modifier,
                 )
@@ -518,7 +525,10 @@ object YtmFeature {
     @Composable
     fun YtmSearchScreen(
         query: String,
+        suggestionInput: String,
+        onSuggestionSelected: (String) -> Unit,
         onNavigate: (MainRoute) -> Unit = {},
+        onTrackClick: (YtmSong, List<YtmSong>) -> Unit = { _, _ -> },
         modifier: Modifier = Modifier,
     ) {
         if (!isAvailable) return
@@ -527,6 +537,23 @@ object YtmFeature {
         var searchResult by remember { mutableStateOf<YtmSearchResult?>(null) }
         var isLoading by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
+        var suggestions by remember { mutableStateOf(emptyList<String>()) }
+        var showAllSongs by rememberSaveable(query) { mutableStateOf(false) }
+        var showAllAlbums by rememberSaveable(query) { mutableStateOf(false) }
+        var showAllArtists by rememberSaveable(query) { mutableStateOf(false) }
+        var showAllPlaylists by rememberSaveable(query) { mutableStateOf(false) }
+
+        LaunchedEffect(suggestionInput) {
+            delay(250)
+            suggestions =
+                if (suggestionInput.isBlank() || suggestionInput == query) {
+                    emptyList()
+                } else {
+                    YtmRepository(context)
+                        .getSearchSuggestions(suggestionInput, preferences.countryContent)
+                        .getOrDefault(emptyList())
+                }
+        }
 
         LaunchedEffect(query) {
             if (query.isBlank()) {
@@ -599,11 +626,14 @@ object YtmFeature {
 
                     if (result.songs.isNotEmpty()) {
                         item { SectionTitle("${ytmString("songs", "Songs")} (${result.songs.size})") }
-                        items(result.songs.take(10)) { song ->
+                        items(if (showAllSongs) result.songs else result.songs.take(4)) { song ->
                             YtmSongRow(
                                 song = song,
-                                onClick = { onNavigate(MainRoute.YtmPlaylist(song.id)) },
+                                onClick = { onTrackClick(song, result.songs) },
                             )
+                        }
+                        if (result.songs.size > 4 && !showAllSongs) {
+                            item { YtmShowAll { showAllSongs = true } }
                         }
                     }
 
@@ -613,7 +643,7 @@ object YtmFeature {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(result.albums.take(10)) { album ->
+                                items(if (showAllAlbums) result.albums else result.albums.take(4)) { album ->
                                     YtmAlbumCard(
                                         album = album,
                                         onClick = { onNavigate(MainRoute.YtmAlbum(album.browseId ?: album.id)) },
@@ -621,6 +651,7 @@ object YtmFeature {
                                 }
                             }
                         }
+                        if (result.albums.size > 4 && !showAllAlbums) item { YtmShowAll { showAllAlbums = true } }
                     }
 
                     if (result.artists.isNotEmpty()) {
@@ -629,7 +660,7 @@ object YtmFeature {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(result.artists.take(10)) { artist ->
+                                items(if (showAllArtists) result.artists else result.artists.take(4)) { artist ->
                                     YtmArtistCard(
                                         artist = artist,
                                         onClick = { onNavigate(MainRoute.YtmArtist(artist.browseId ?: artist.id)) },
@@ -637,6 +668,7 @@ object YtmFeature {
                                 }
                             }
                         }
+                        if (result.artists.size > 4 && !showAllArtists) item { YtmShowAll { showAllArtists = true } }
                     }
 
                     if (result.playlists.isNotEmpty()) {
@@ -645,7 +677,7 @@ object YtmFeature {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(result.playlists.take(10)) { playlist ->
+                                items(if (showAllPlaylists) result.playlists else result.playlists.take(4)) { playlist ->
                                     YtmPlaylistCard(
                                         playlist = playlist,
                                         onClick = { onNavigate(MainRoute.YtmPlaylist(playlist.browseId ?: playlist.id)) },
@@ -653,6 +685,7 @@ object YtmFeature {
                                 }
                             }
                         }
+                        if (result.playlists.size > 4 && !showAllPlaylists) item { YtmShowAll { showAllPlaylists = true } }
                     }
 
                     if (result.songs.isEmpty() && result.albums.isEmpty() && result.artists.isEmpty() && result.playlists.isEmpty()) {
@@ -662,8 +695,32 @@ object YtmFeature {
                     }
                 }
             }
+
+            if (suggestions.isNotEmpty()) {
+                item { SectionTitle(ytmString("suggestions", "Suggestions")) }
+                items(suggestions) { suggestion ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onSuggestionSelected(suggestion) }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(suggestion, modifier = Modifier.padding(start = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun YtmShowAll(onClick: () -> Unit) {
+    Text(
+        text = stringResource(R.string.show_all),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+        textAlign = TextAlign.Center,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+    )
 }
 
 private class YtmPreferences(
@@ -1380,9 +1437,104 @@ private fun YtmSongRow(
 }
 
 @Composable
+private fun YtmPlaylistSongRow(
+    song: YtmSong,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumArt(
+            song.thumbnailUrl?.let { android.net.Uri.parse(it) },
+            Modifier.size(56.dp),
+            RoundedCornerShape(8.dp),
+        )
+        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(
+                song.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                song.artist,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun YtmAlbumSongRow(
+    index: Int,
+    queue: List<YtmSong>,
+    song: YtmSong,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(vertical = 8.dp, horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (queue.size > 1) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(0.0f),
+            ) {
+                Text(
+                    text = "${index + 1}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier
+                            .padding(
+                                start = 0.dp,
+                                top = 10.dp,
+                                end = 20.dp,
+                                bottom = 8.dp,
+                            ),
+                )
+            }
+        }
+        AlbumArt(
+            song.thumbnailUrl?.let { android.net.Uri.parse(it) },
+            Modifier.size(56.dp),
+            RoundedCornerShape(8.dp),
+        )
+        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(
+                song.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                song.artist,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 private fun YoutubeLibraryScreen(
     library: LibraryState,
     onNavigate: (MainRoute) -> Unit = {},
+    onYtmTrackClick: (YtmSong, List<YtmSong>) -> Unit = { _, _ -> },
     fancyBackgroundEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -1490,6 +1642,16 @@ private fun YoutubeLibraryScreen(
             libraryResult != null -> {
                 val result = libraryResult!!
 
+                if (result.recentSongs.isNotEmpty()) {
+                    item { SectionTitle(ytmString("recently_added", "Recently added")) }
+                    items(result.recentSongs.take(12), key = { "recent-${it.id}" }) { song ->
+                        YtmSongRow(
+                            song = song,
+                            onClick = { onYtmTrackClick(song, result.recentSongs) },
+                        )
+                    }
+                }
+
                 if (result.likedMusic != null) {
                     item { SectionTitle(ytmString("liked_music", "Liked Music")) }
                     item {
@@ -1529,7 +1691,10 @@ private fun YoutubeLibraryScreen(
                     }
                 }
 
-                if (result.playlists.isEmpty() && result.likedMusic == null && result.mixes.isEmpty()) {
+                if (
+                    result.playlists.isEmpty() && result.likedMusic == null &&
+                    result.mixes.isEmpty() && result.recentSongs.isEmpty()
+                ) {
                     item {
                         SearchEmpty(ytmString("library_empty", "No playlists found"))
                     }
@@ -1984,6 +2149,180 @@ fun YtmDetailPlaceholder(
             )
         }
         SearchEmpty(ytmString("detail_placeholder", "Detailed view coming soon."))
+    }
+}
+
+@Composable
+fun YtmPlaylistDetailScreen(
+    browseId: String,
+    onBack: () -> Unit,
+    onTrackClick: (YtmSong, List<YtmSong>) -> Unit,
+    fancyBackgroundEnabled: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val preferences = remember(context) { YtmPreferences(context) }
+    val listState = rememberLazyListState()
+    var detail by remember(browseId) { mutableStateOf<YtmPlaylistDetail?>(null) }
+    var error by remember(browseId) { mutableStateOf<String?>(null) }
+    val showPinnedTitle by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 180 }
+    }
+
+    LaunchedEffect(browseId) {
+        YtmRepository(context)
+            .getPlaylist(browseId, preferences.countryContent)
+            .onSuccess { detail = it }
+            .onFailure { error = it.message ?: it.javaClass.simpleName }
+    }
+
+    val background = if (fancyBackgroundEnabled) Color.Transparent else MaterialTheme.colorScheme.background
+    val sheetColor =
+        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (fancyBackgroundEnabled) FANCY_TAB_CONTENT_ALPHA else 1f)
+
+    Box(
+        modifier = modifier.fillMaxSize().background(background),
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 72.dp, bottom = 116.dp),
+        ) {
+            when {
+                error != null -> {
+                    item { SearchEmpty(error.orEmpty()) }
+                }
+
+                detail == null -> {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                }
+
+                detail!!.songs.isEmpty() -> {
+                    item { SearchEmpty(ytmString("playlist_empty", "No tracks found")) }
+                }
+
+                else -> {
+                    val playlist = detail!!
+                    val queue = playlist.songs
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            AlbumArt(
+                                playlist.thumbnailUrl?.let(android.net.Uri::parse)
+                                    ?: queue.firstOrNull()?.thumbnailUrl?.let(android.net.Uri::parse),
+                                Modifier.fillMaxWidth(0.34f).aspectRatio(1f),
+                                RoundedCornerShape(22.dp),
+                            )
+                            Text(
+                                text = playlist.title,
+                                modifier = Modifier.padding(top = 20.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 25.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (playlist.subtitle.isNotBlank()) {
+                                Text(
+                                    playlist.subtitle,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                "${queue.size} ${ytmString("songs", "songs")}",
+                                modifier = Modifier.padding(top = 8.dp, bottom = 22.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                            color = sheetColor.copy(alpha = if (fancyBackgroundEnabled) FANCY_TAB_CONTENT_ALPHA else 1f),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 12.dp),
+                                ) {
+                                    IconButton(
+                                        onClick = { onTrackClick(queue.first(), queue) },
+                                        modifier = Modifier.size(42.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PlayArrow,
+                                            contentDescription = stringResource(R.string.play),
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    items(queue, key = { it.id }) { song ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = sheetColor.copy(alpha = if (fancyBackgroundEnabled) FANCY_TAB_CONTENT_ALPHA else 1f),
+                        ) {
+                            YtmPlaylistSongRow(
+                                song = song,
+                                onClick = { onTrackClick(song, queue) },
+                            )
+                        }
+                    }
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                            shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+                            color = sheetColor.copy(alpha = if (fancyBackgroundEnabled) FANCY_TAB_CONTENT_ALPHA else 1f),
+                        ) {}
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = if (fancyBackgroundEnabled) 0.0f else 1f)) // TODO: top bar bg enhance
+                    .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                text = detail?.title.orEmpty(),
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = if (showPinnedTitle) 1f else 0f),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

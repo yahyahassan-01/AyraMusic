@@ -89,6 +89,14 @@ data class YtmLibraryResult(
     val playlists: List<YtmPlaylist> = emptyList(),
     val likedMusic: YtmPlaylist? = null,
     val mixes: List<YtmPlaylist> = emptyList(),
+    val recentSongs: List<YtmSong> = emptyList(),
+)
+
+data class YtmPlaylistDetail(
+    val title: String,
+    val subtitle: String = "",
+    val thumbnailUrl: String? = null,
+    val songs: List<YtmSong> = emptyList(),
 )
 
 enum class YtmQuality(val label: String) {
