@@ -1439,31 +1439,40 @@ private fun YtmSongRow(
 @Composable
 private fun YtmPlaylistSongRow(
     song: YtmSong,
+    showDivider: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AlbumArt(
-            song.thumbnailUrl?.let { android.net.Uri.parse(it) },
-            Modifier.size(56.dp),
-            RoundedCornerShape(8.dp),
-        )
-        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(
-                song.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumArt(
+                song.thumbnailUrl?.let { android.net.Uri.parse(it) },
+                Modifier.size(56.dp),
+                RoundedCornerShape(8.dp),
             )
-            Text(
-                song.artist,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(
+                    song.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    song.artist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 66.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             )
         }
     }
@@ -1474,57 +1483,66 @@ private fun YtmAlbumSongRow(
     index: Int,
     queue: List<YtmSong>,
     song: YtmSong,
+    showDivider: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(vertical = 8.dp, horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (queue.size > 1) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f),
-            ) {
+    Column {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onClick)
+                    .padding(vertical = 8.dp, horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (queue.size > 1) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f),
+                ) {
+                    Text(
+                        text = "${index + 1}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier =
+                            Modifier
+                                .padding(
+                                    start = 0.dp,
+                                    top = 10.dp,
+                                    end = 20.dp,
+                                    bottom = 8.dp,
+                                ),
+                    )
+                }
+            }
+            AlbumArt(
+                song.thumbnailUrl?.let { android.net.Uri.parse(it) },
+                Modifier.size(56.dp),
+                RoundedCornerShape(8.dp),
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(
-                    text = "${index + 1}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    song.title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier =
-                        Modifier
-                            .padding(
-                                start = 0.dp,
-                                top = 10.dp,
-                                end = 20.dp,
-                                bottom = 8.dp,
-                            ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    song.artist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        AlbumArt(
-            song.thumbnailUrl?.let { android.net.Uri.parse(it) },
-            Modifier.size(56.dp),
-            RoundedCornerShape(8.dp),
-        )
-        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(
-                song.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                song.artist,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 66.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             )
         }
     }
@@ -2222,6 +2240,7 @@ fun YtmAlbumDetailScreen(
                                     index = index,
                                     queue = queue,
                                     song = song,
+                                    showDivider = index < queue.lastIndex,
                                     onClick = { onTrackClick(song, queue) },
                                 )
                             }
@@ -2500,13 +2519,14 @@ fun YtmPlaylistDetailScreen(
                             }
                         }
                     }
-                    items(queue, key = { it.id }) { song ->
+                    itemsIndexed(queue, key = { _, it -> it.id }) { index, song ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = sheetColor.copy(alpha = if (fancyBackgroundEnabled) FANCY_TAB_CONTENT_ALPHA else 1f),
                         ) {
                             YtmPlaylistSongRow(
                                 song = song,
+                                showDivider = index < queue.lastIndex,
                                 onClick = { onTrackClick(song, queue) },
                             )
                         }
