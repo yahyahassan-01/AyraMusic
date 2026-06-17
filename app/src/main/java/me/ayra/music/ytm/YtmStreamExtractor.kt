@@ -12,6 +12,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import me.ayra.music.util.AppEvents
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 
@@ -49,6 +50,17 @@ object YtmStreamExtractor {
                             return@runBlocking null
                         }
                     } ?: return@synchronized emptyList()
+                playerResponse.videoDetails?.let { details ->
+                    AppEvents.ytmPlaybackMetadata(
+                        YtmPlaybackMetadata(
+                            videoId = details.videoId.ifBlank { videoId },
+                            title = details.title,
+                            artist = details.author,
+                            durationMs = details.lengthSeconds?.toLongOrNull()?.times(1000L) ?: 0L,
+                            thumbnailUrl = details.thumbnailUrl,
+                        ),
+                    )
+                }
                 val urls = runBlocking {
                     repo.resolveAudioUrlsForVideo(playerResponse, videoId)
                 }

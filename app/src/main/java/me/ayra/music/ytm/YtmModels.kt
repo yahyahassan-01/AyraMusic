@@ -11,6 +11,14 @@ data class YtmSong(
     val browseId: String? = null,
 )
 
+data class YtmPlaybackMetadata(
+    val videoId: String,
+    val title: String? = null,
+    val artist: String? = null,
+    val durationMs: Long = 0L,
+    val thumbnailUrl: String? = null,
+)
+
 data class YtmAlbum(
     val id: String,
     val title: String,

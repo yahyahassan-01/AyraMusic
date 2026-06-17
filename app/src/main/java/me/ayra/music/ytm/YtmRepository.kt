@@ -1668,6 +1668,7 @@ class YtmRepository(
                     title = it["title"]?.jsonPrimitive?.content,
                     author = it["author"]?.jsonPrimitive?.content,
                     lengthSeconds = it["lengthSeconds"]?.jsonPrimitive?.content,
+                    thumbnailUrl = it.findFirstThumbnail(),
                 )
             }
 

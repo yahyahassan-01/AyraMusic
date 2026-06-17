@@ -125,6 +125,8 @@
     <string name="allow_music_access">Allow music access</string>
     <string name="allow_music_access_subtitle">Music needs audio permission to load tracks from your device.</string>
     <string name="grant_permission">Grant permission</string>
+    <string name="full_file_access_required">Full file access required</string>
+    <string name="full_file_access_required_subtitle">This VGM build needs full file access to scan game music folders. Without it, scanning cannot find those files.</string>
     <string name="favorite_empty">Favorite tracks, artists, folders, albums, and playlists will appear here.</string>
     <string name="playlist_empty">Create playlists and they will appear here.</string>
     <string name="create_playlist">Create playlist</string>

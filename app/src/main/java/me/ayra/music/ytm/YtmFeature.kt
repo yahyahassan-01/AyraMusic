@@ -1002,6 +1002,11 @@ private fun YoutubeHomeScreen(
             contentPadding = PaddingValues(start = 20.dp, top = 88.dp, end = 20.dp, bottom = 180.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            if (selectedAccount == null) {
+                item {
+                    YoutubeLoginPromptCard(onClick = onSettings)
+                }
+            }
             when {
                 isLoading -> {
                     item {
@@ -1150,6 +1155,57 @@ private fun YoutubeHomeScreen(
                 onClick = onSettings,
                 hazeState = headerHazeState,
                 hazeProgress = headerHazeProgress,
+            )
+        }
+    }
+}
+
+@Composable
+private fun YoutubeLoginPromptCard(onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.PlayCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(
+                    text = ytmString("login_more_access", "Login to get more access"),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text =
+                        ytmString(
+                            "login_optional_streaming_limited",
+                            "Account is optional, but streaming may not work without login any account. And information is very limited.",
+                        ),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.76f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
     }

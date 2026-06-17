@@ -48,5 +48,6 @@ data class PlayerResponse(
         val title: String? = null,
         val author: String? = null,
         val lengthSeconds: String? = null,
+        val thumbnailUrl: String? = null,
     )
 }

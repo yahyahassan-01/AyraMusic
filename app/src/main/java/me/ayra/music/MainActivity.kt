@@ -49,7 +49,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -95,8 +98,10 @@ import me.ayra.music.ui.navigation.rememberMusicNavigator
 import me.ayra.music.ui.player.PlayerSheet
 import me.ayra.music.ui.theme.MusicTheme
 import me.ayra.music.ui.theme.ThemeMode
+import me.ayra.music.util.AppEvents
 import me.ayra.music.util.MusicPreferences
 import me.ayra.music.ytm.YtmFeature
+import me.ayra.music.ytm.YtmPlaybackMetadata
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -323,6 +328,7 @@ class MusicViewModel(
     private var loadingLyricsTrackId: Long? = null
     private var loadedLyricsTrackId: Long? = null
     private var pendingExternalUri: Uri? = null
+    private val ytmMetadataObserver: (YtmPlaybackMetadata) -> Unit = ::applyYtmPlaybackMetadata
     private val settingsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
@@ -339,6 +345,7 @@ class MusicViewModel(
 
     init {
         preferences.registerSettingsListener(settingsListener)
+        AppEvents.ytmPlaybackMetadata += ytmMetadataObserver
         connectController(application)
         viewModelScope.launch {
             while (true) {
@@ -596,6 +603,38 @@ class MusicViewModel(
         player.shuffleModeEnabled = enabled
         preferences.saveShuffleEnabled(enabled)
         _playerState.update { it.copy(shuffle = enabled) }
+    }
+
+    private fun applyYtmPlaybackMetadata(metadata: YtmPlaybackMetadata) {
+        val trackId = stableYtmTrackId(metadata.videoId)
+        var updatedTrack: Track? = null
+        _playerState.update { state ->
+            val updatedQueue =
+                state.queue.map { track ->
+                    if (track.id != trackId) {
+                        track
+                    } else {
+                        track
+                            .copy(
+                                title = metadata.title?.takeIf(String::isNotBlank) ?: track.title,
+                                artist = metadata.artist?.takeIf(String::isNotBlank) ?: track.artist,
+                                durationMs = metadata.durationMs.takeIf { it > 0L } ?: track.durationMs,
+                                artworkUri = metadata.thumbnailUrl?.takeIf(String::isNotBlank)?.let(Uri::parse) ?: track.artworkUri,
+                            ).also { updatedTrack = it }
+                    }
+                }
+            state.copy(
+                queue = updatedQueue,
+                currentTrack = state.currentTrack?.takeIf { it.id != trackId } ?: updatedTrack ?: state.currentTrack,
+            )
+        }
+        val player = controller ?: return
+        val index = _playerState.value.queue.indexOfFirst { it.id == trackId }
+        val replacement = updatedTrack ?: return
+        if (index >= 0 && index < player.mediaItemCount) {
+            runCatching { player.replaceMediaItem(index, replacement.toMediaItem()) }
+        }
+        publishPlayerState()
     }
 
     private fun recordTrackPlayed(trackId: Long) {
@@ -950,6 +989,7 @@ class MusicViewModel(
 
     override fun onCleared() {
         preferences.unregisterSettingsListener(settingsListener)
+        AppEvents.ytmPlaybackMetadata -= ytmMetadataObserver
         controller?.release()
         controller = null
         controllerFuture?.let(MediaController::releaseFuture)
@@ -1956,9 +1996,13 @@ fun MusicApp(
     var permissionGranted by remember {
         mutableStateOf(hasLibraryPermission(context, permission))
     }
+    var showVgmStoragePermissionDialog by rememberSaveable {
+        mutableStateOf(needsManageExternalStoragePermission(context))
+    }
     val manageStorageLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             permissionGranted = hasLibraryPermission(context, permission)
+            showVgmStoragePermissionDialog = needsManageExternalStoragePermission(context)
             viewModel.loadLibrary(permissionGranted)
         }
     val permissionLauncher =
@@ -1978,6 +2022,10 @@ fun MusicApp(
 
     LaunchedEffect(permissionGranted) {
         viewModel.loadLibrary(permissionGranted)
+    }
+
+    LaunchedEffect(Unit) {
+        showVgmStoragePermissionDialog = needsManageExternalStoragePermission(context)
     }
 
     LaunchedEffect(permissionGranted, notificationPermission) {
@@ -2190,6 +2238,24 @@ fun MusicApp(
                 )
             }
         }
+    }
+
+    if (showVgmStoragePermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showVgmStoragePermissionDialog = false },
+            title = { Text(context.getString(R.string.full_file_access_required)) },
+            text = { Text(context.getString(R.string.full_file_access_required_subtitle)) },
+            confirmButton = {
+                TextButton(onClick = { manageStorageLauncher.launch(manageExternalStorageIntent(context)) }) {
+                    Text(context.getString(R.string.grant_permission))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVgmStoragePermissionDialog = false }) {
+                    Text(context.getString(R.string.cancel))
+                }
+            },
+        )
     }
 }
 
