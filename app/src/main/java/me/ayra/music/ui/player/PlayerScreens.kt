@@ -67,6 +67,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -165,7 +166,11 @@ import me.ayra.music.lyrics.LyricsRenderer
 import me.ayra.music.lyrics.LyricsRepository
 import me.ayra.music.lyrics.LyricsSearchResult
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.util.AppEvents
 import me.ayra.music.ytm.YtmFeature
+import me.ayra.music.ytm.YtmDownloadProgress
+import me.ayra.music.ytm.YtmDownloadService
+import me.ayra.music.ytm.ytmVideoId
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.util.Collections
@@ -962,9 +967,45 @@ private fun ExpandedPlayerContent(
     val preferences = remember(context) { MusicPreferences(context) }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmDownload by rememberSaveable { mutableStateOf(false) }
+    var showDownloadProgress by rememberSaveable { mutableStateOf(false) }
     var channelDialog by rememberSaveable { mutableStateOf(false) }
     var channelOutput by rememberSaveable { mutableStateOf(preferences.loadVgmChannelOutput()) }
     val isVgmstreamTrack = track?.isVgmstreamTrack() == true
+    val ytmVideoId = track?.uri?.ytmVideoId()
+    var downloadProgress by remember { mutableStateOf<YtmDownloadProgress?>(null) }
+    var isDownloaded by remember { mutableStateOf(false) }
+
+    DisposableEffect(ytmVideoId) {
+        val observer: (YtmDownloadProgress) -> Unit = { progress ->
+            if (progress.videoId == ytmVideoId) {
+                downloadProgress = progress
+                if (progress.state == YtmDownloadProgress.State.Completed) {
+                    isDownloaded = true
+                } else if (progress.state == YtmDownloadProgress.State.Cancelled || progress.state == YtmDownloadProgress.State.Failed) {
+                    isDownloaded = false
+                }
+            }
+        }
+        AppEvents.ytmDownloadProgress += observer
+        onDispose { AppEvents.ytmDownloadProgress -= observer }
+    }
+
+    LaunchedEffect(ytmVideoId, track?.title) {
+        downloadProgress = null
+        isDownloaded =
+            track?.let { currentTrack ->
+                withContext(Dispatchers.IO) { YtmDownloadService.isDownloaded(context, currentTrack) }
+            } ?: false
+        if (isDownloaded && ytmVideoId != null) {
+            downloadProgress =
+                YtmDownloadProgress(
+                    videoId = ytmVideoId,
+                    title = track?.title.orEmpty(),
+                    state = YtmDownloadProgress.State.Completed,
+                )
+        }
+    }
 
     if (confirmDelete && track != null) {
         AlertDialog(
@@ -984,6 +1025,65 @@ private fun ExpandedPlayerContent(
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
                     Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+    if (confirmDownload && track != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDownload = false },
+            title = { Text(stringResource(R.string.download)) },
+            text = { Text(stringResource(R.string.download_music_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDownload = false
+                        YtmDownloadService.startDownload(context, track)
+                    },
+                ) {
+                    Text(stringResource(R.string.download))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDownload = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+    if (showDownloadProgress && downloadProgress != null) {
+        val progressState = downloadProgress!!
+        AlertDialog(
+            onDismissRequest = { showDownloadProgress = false },
+            title = { Text(stringResource(R.string.download_progress)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LinearProgressIndicator(
+                        progress = { progressState.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text =
+                            when (progressState.state) {
+                                YtmDownloadProgress.State.Running -> stringResource(R.string.downloading)
+                                YtmDownloadProgress.State.Completed -> stringResource(R.string.download_complete)
+                                YtmDownloadProgress.State.Cancelled -> stringResource(R.string.download_cancelled)
+                                YtmDownloadProgress.State.Failed -> progressState.error ?: stringResource(R.string.download_failed)
+                            },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDownloadProgress = false }) {
+                    Text(stringResource(R.string.done))
+                }
+            },
+            dismissButton = {
+                if (progressState.state == YtmDownloadProgress.State.Running && ytmVideoId != null) {
+                    TextButton(onClick = { YtmDownloadService.cancel(context, ytmVideoId) }) {
+                        Text(stringResource(R.string.cancel))
+                    }
                 }
             },
         )
@@ -1057,6 +1157,39 @@ private fun ExpandedPlayerContent(
                                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", modifier = Modifier.size(34.dp))
                             }
                             Spacer(Modifier.weight(1f))
+                            if (ytmVideoId != null) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    IconButton(
+                                        onClick = {
+                                            if (downloadProgress?.state == YtmDownloadProgress.State.Running) {
+                                                showDownloadProgress = true
+                                            } else if (isDownloaded) {
+                                                showDownloadProgress = true
+                                            } else {
+                                                confirmDownload = true
+                                            }
+                                        },
+                                        enabled = enabled,
+                                    ) {
+                                        Icon(
+                                            if (isDownloaded) Icons.Default.CheckCircle else Icons.Default.Download,
+                                            contentDescription =
+                                                if (isDownloaded) {
+                                                    stringResource(R.string.download_complete)
+                                                } else {
+                                                    stringResource(R.string.download)
+                                                },
+                                        )
+                                    }
+                                    if (downloadProgress?.state == YtmDownloadProgress.State.Running) {
+                                        CircularProgressIndicator(
+                                            progress = { downloadProgress?.progress?.coerceIn(0f, 1f) ?: 0f },
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(36.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Box {
                                 IconButton(
                                     onClick = { menuExpanded = true },
@@ -1185,7 +1318,9 @@ private fun ExpandedPlayerContent(
         }
         SeekBar(
             positionMs = playerState.positionMs,
+            bufferedPositionMs = playerState.bufferedPositionMs,
             durationMs = playerState.durationMs,
+            loading = ytmVideoId != null && playerState.isBuffering && playerState.positionMs <= 0L,
             enabled = enabled,
             accent = seekAccent,
             onSeek = onSeek,
@@ -2055,7 +2190,9 @@ private fun QueueTrackRow(
 @Composable
 private fun SeekBar(
     positionMs: Long,
+    bufferedPositionMs: Long,
     durationMs: Long,
+    loading: Boolean,
     enabled: Boolean,
     accent: Color,
     onSeek: (Long) -> Unit,
@@ -2064,12 +2201,24 @@ private fun SeekBar(
     val density = LocalDensity.current
     var dragging by remember { mutableStateOf(false) }
     var sliderValue by remember { mutableFloatStateOf(positionMs.coerceAtLeast(0L).toFloat()) }
+    var loadingPhase by remember { mutableFloatStateOf(0f) }
     val safeDuration = durationMs.coerceAtLeast(0L)
     val displayPosition = if (dragging) sliderValue.roundToLong() else positionMs
 
     LaunchedEffect(positionMs, safeDuration, dragging) {
         if (!dragging) {
             sliderValue = positionMs.coerceIn(0L, safeDuration.coerceAtLeast(1L)).toFloat()
+        }
+    }
+
+    LaunchedEffect(loading) {
+        if (!loading) {
+            loadingPhase = 0f
+            return@LaunchedEffect
+        }
+        while (true) {
+            val frameMs = withFrameNanos { it / 1_000_000L }
+            loadingPhase = (frameMs % 1200L) / 1200f
         }
     }
 
@@ -2114,7 +2263,14 @@ private fun SeekBar(
                 } else {
                     0f
                 }
+            val bufferedProgress =
+                if (safeDuration > 0L) {
+                    (bufferedPositionMs.coerceAtLeast(positionMs) / safeDuration.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
             val thumbX = size.width * progress
+            val bufferedX = size.width * bufferedProgress
             val activeColor = if (enabled && safeDuration > 0L) accent else onSurface.copy(alpha = 0.35f)
             val inactiveColor = if (enabled && safeDuration > 0L) accent.copy(alpha = 0.18f) else onSurface.copy(alpha = 0.15f)
 
@@ -2125,13 +2281,33 @@ private fun SeekBar(
                 strokeWidth = trackHeight,
                 cap = StrokeCap.Round,
             )
+            if (loading && enabled) {
+                val segmentWidth = size.width * 0.28f
+                val startX = ((size.width + segmentWidth) * loadingPhase) - segmentWidth
+                drawLine(
+                    color = Color.White.copy(alpha = 0.72f),
+                    start = Offset(startX.coerceIn(0f, size.width), centerY),
+                    end = Offset((startX + segmentWidth).coerceIn(0f, size.width), centerY),
+                    strokeWidth = trackHeight,
+                    cap = StrokeCap.Round,
+                )
+            }
             drawLine(
-                color = inactiveColor,
+                color = Color.White.copy(alpha = if (enabled && safeDuration > 0L) 0.62f else 0.18f),
                 start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
+                end = Offset(bufferedX, centerY),
                 strokeWidth = trackHeight,
                 cap = StrokeCap.Round,
             )
+            if (progress < 0.995f && bufferedProgress <= progress + 0.01f && enabled && safeDuration > 0L) {
+                drawLine(
+                    color = inactiveColor,
+                    start = Offset(thumbX, centerY),
+                    end = Offset((thumbX + with(density) { 18.dp.toPx() }).coerceAtMost(size.width), centerY),
+                    strokeWidth = trackHeight,
+                    cap = StrokeCap.Round,
+                )
+            }
             drawLine(
                 color = activeColor,
                 start = Offset(0f, centerY),

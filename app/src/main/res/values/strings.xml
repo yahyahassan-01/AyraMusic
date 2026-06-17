@@ -82,6 +82,11 @@
     <string name="scanning">Scanning local music</string>
     <string name="cache">Cache</string>
     <string name="cache_subtitle">Room cache with background refresh</string>
+    <string name="stream_cache">Stream cache</string>
+    <string name="stream_cache_subtitle">Cached online music. Items older than 7 days are removed automatically.</string>
+    <string name="clear_cache">Clear cache</string>
+    <string name="clear_cache_confirm">Erase cached online streams? Playback will stream them again when needed.</string>
+    <string name="cache_cleared">Cache cleared</string>
     <string name="hide_folder">Hide folder</string>
     <string name="hidden_count">%1$d hidden</string>
     <string name="selected_count">%1$d selected</string>
@@ -95,6 +100,14 @@
     <string name="search_lyric_description">Find lyric from online site</string>
     <string name="delete_lyric">Delete lyric</string>
     <string name="download_lyric">Download lyric</string>
+    <string name="download">Download</string>
+    <string name="downloads">Downloads</string>
+    <string name="downloading">Downloading</string>
+    <string name="download_complete">Download complete</string>
+    <string name="download_cancelled">Download cancelled</string>
+    <string name="download_failed">Download failed</string>
+    <string name="download_music_confirm">Download this YouTube Music track to Downloads/AyraMusic?</string>
+    <string name="download_progress">Download progress</string>
     <string name="favorite">Favorite</string>
     <string name="playlist">Playlist</string>
     <string name="playlist_settings_subtitle">Import and export custom playlists</string>

@@ -7,10 +7,8 @@
   <a href="https://github.com/AyraHikari/vgmstream-android">vgmstream-android</a>
   using Jetpack Compose.
 
-  <br><br>
-
   <a href="https://github.com/AyraHikari/AyraMusic/releases">
-    <img src="https://img.shields.io/github/v/release/AyraMusic/releases">
+    <img src="https://img.shields.io/github/v/release/AyraHikari/AyraMusic">
   </a>
 
   <h4>Download</h4>
@@ -46,6 +44,12 @@
 ## Screenshots
 
 ## Downloads
+
+<div align="center">
+  <a href="https://github.com/AyraHikari/AyraMusic/releases">
+    <img src="https://raw.githubusercontent.com/NeoApplications/Neo-Backup/034b226cea5c1b30eb4f6a6f313e4dadcbb0ece4/badge_github.png" width="200">
+  </a>
+</div>
 
 ## Credits
 

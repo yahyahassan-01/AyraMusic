@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
@@ -114,6 +115,7 @@ import me.ayra.music.ui.theme.neutralColorScheme
 import me.ayra.music.ui.theme.presetPalettes
 import me.ayra.music.util.MusicPreferences
 import me.ayra.music.ytm.YtmFeature
+import me.ayra.music.ytm.YtmStreamCache
 import kotlin.math.roundToInt
 
 private const val ABOUT_TELEGRAM_URL = "https://t.me/AyraHikari"
@@ -292,6 +294,32 @@ private fun SettingsCategoryList(
     onCategorySelected: (SettingsCategory) -> Unit,
     onYoutubeMusicSelected: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var cacheBytes by remember { mutableStateOf(YtmStreamCache.sizeBytes(context)) }
+    var confirmClearCache by rememberSaveable { mutableStateOf(false) }
+    if (confirmClearCache) {
+        AlertDialog(
+            onDismissRequest = { confirmClearCache = false },
+            title = { Text(stringResource(R.string.clear_cache)) },
+            text = { Text(stringResource(R.string.clear_cache_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        YtmStreamCache.clear(context)
+                        cacheBytes = YtmStreamCache.sizeBytes(context)
+                        confirmClearCache = false
+                    },
+                ) {
+                    Text(stringResource(R.string.clear_cache))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearCache = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, top = 92.dp, end = 20.dp, bottom = 116.dp),
@@ -342,6 +370,22 @@ private fun SettingsCategoryList(
                         subtitle = stringResource(R.string.vgmstream_subtitle),
                         icon = Icons.Rounded.Settings,
                         onClick = { onCategorySelected(SettingsCategory.Vgmstream) },
+                    )
+                }
+            }
+        }
+        if (BuildConfig.IS_YTM_BUILD) {
+            item {
+                SettingsSectionTitle(stringResource(R.string.cache))
+                SettingsGroup {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.stream_cache),
+                        subtitle = stringResource(R.string.stream_cache_subtitle) + " (${cacheBytes.toMegabytesLabel()})",
+                        icon = Icons.Rounded.Storage,
+                        onClick = {
+                            cacheBytes = YtmStreamCache.sizeBytes(context)
+                            confirmClearCache = true
+                        },
                     )
                 }
             }
@@ -1632,3 +1676,5 @@ private fun rememberPreferences(): MusicPreferences {
     val context = LocalContext.current
     return remember(context) { MusicPreferences(context) }
 }
+
+private fun Long.toMegabytesLabel(): String = "%.1f MB".format(this / (1024f * 1024f))

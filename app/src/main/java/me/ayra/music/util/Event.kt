@@ -1,5 +1,7 @@
 package me.ayra.music.util
 
+import me.ayra.music.ytm.YtmDownloadProgress
+
 class Event<T> {
     private val observers = mutableSetOf<(T) -> Unit>()
 
@@ -25,4 +27,5 @@ class Event<T> {
 
 object AppEvents {
     val youtubeAccountChanged = Event<Unit>()
+    val ytmDownloadProgress = Event<YtmDownloadProgress>()
 }

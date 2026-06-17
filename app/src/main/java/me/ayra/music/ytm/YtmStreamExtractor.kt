@@ -9,6 +9,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import java.io.IOException
@@ -64,6 +65,7 @@ object YtmStreamExtractor {
 fun createYtmMediaSourceFactory(context: Context): MediaSource.Factory {
     val appContext = context.applicationContext
     YtmStreamExtractor.init(appContext)
+    YtmStreamCache.cleanupExpired(appContext)
     val base = DefaultDataSource.Factory(appContext)
     val resolving =
         ResolvingDataSource.Factory(base) { dataSpec ->
@@ -84,8 +86,13 @@ fun createYtmMediaSourceFactory(context: Context): MediaSource.Factory {
                 dataSpec.withUri(Uri.parse(urls.first()))
             }
         }
+    val cacheFactory =
+        CacheDataSource.Factory()
+            .setCache(YtmStreamCache.get(appContext))
+            .setUpstreamDataSourceFactory(RetryingDataSource.Factory(resolving, base))
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     return DefaultMediaSourceFactory(appContext)
-        .setDataSourceFactory(RetryingDataSource.Factory(resolving, base))
+        .setDataSourceFactory(cacheFactory)
 }
 
 @UnstableApi
