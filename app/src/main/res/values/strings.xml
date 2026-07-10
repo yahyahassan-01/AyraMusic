@@ -83,9 +83,9 @@
     <string name="cache">Cache</string>
     <string name="cache_subtitle">Room cache with background refresh</string>
     <string name="stream_cache">Stream cache</string>
-    <string name="stream_cache_subtitle">Cached online music. Items older than 7 days are removed automatically.</string>
+    <string name="stream_cache_subtitle">Cached online music. Auto clear after 7 days.</string>
     <string name="clear_cache">Clear cache</string>
-    <string name="clear_cache_confirm">Erase cached online streams? Playback will stream them again when needed.</string>
+    <string name="clear_cache_confirm">Erase cached online streams?\nPlayback will stream them again when needed.</string>
     <string name="cache_cleared">Cache cleared</string>
     <string name="hide_folder">Hide folder</string>
     <string name="hidden_count">%1$d hidden</string>

@@ -328,7 +328,12 @@ class MusicViewModel(
     private var loadingLyricsTrackId: Long? = null
     private var loadedLyricsTrackId: Long? = null
     private var pendingExternalUri: Uri? = null
-    private val ytmMetadataObserver: (YtmPlaybackMetadata) -> Unit = ::applyYtmPlaybackMetadata
+    private val ytmMetadataByTrackId = mutableMapOf<Long, YtmPlaybackMetadata>()
+    private val ytmMetadataObserver: (YtmPlaybackMetadata) -> Unit = { metadata ->
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            applyYtmPlaybackMetadata(metadata)
+        }
+    }
     private val settingsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
@@ -607,20 +612,15 @@ class MusicViewModel(
 
     private fun applyYtmPlaybackMetadata(metadata: YtmPlaybackMetadata) {
         val trackId = stableYtmTrackId(metadata.videoId)
+        ytmMetadataByTrackId[trackId] = metadata
         var updatedTrack: Track? = null
         _playerState.update { state ->
             val updatedQueue =
                 state.queue.map { track ->
-                    if (track.id != trackId) {
-                        track
+                    if (track.id == trackId) {
+                        track.withYtmMetadata(metadata).also { updatedTrack = it }
                     } else {
                         track
-                            .copy(
-                                title = metadata.title?.takeIf(String::isNotBlank) ?: track.title,
-                                artist = metadata.artist?.takeIf(String::isNotBlank) ?: track.artist,
-                                durationMs = metadata.durationMs.takeIf { it > 0L } ?: track.durationMs,
-                                artworkUri = metadata.thumbnailUrl?.takeIf(String::isNotBlank)?.let(Uri::parse) ?: track.artworkUri,
-                            ).also { updatedTrack = it }
                     }
                 }
             state.copy(
@@ -886,15 +886,16 @@ class MusicViewModel(
             _playerState.value.queue
                 .takeIf { it.isNotEmpty() }
                 ?: controllerQueueFromLibrary(_library.value.tracks)
+        val hydratedQueue = queue.map { it.withCachedYtmMetadata() }
         val currentTrack =
-            queue.getOrNull(player.currentMediaItemIndex)
+            hydratedQueue.getOrNull(player.currentMediaItemIndex)
                 ?: player.currentMediaItem
                     ?.mediaId
                     ?.toLongOrNull()
                     ?.let { mediaId -> _library.value.tracks.firstOrNull { it.id == mediaId } }
         if (currentTrack != null && currentTrack.id != lastSavedTrackId) {
             preferences.saveLastTrackId(currentTrack.id)
-            if (queue.isNotEmpty()) saveLastQueue(queue)
+            if (hydratedQueue.isNotEmpty()) saveLastQueue(hydratedQueue)
             lastSavedTrackId = currentTrack.id
         }
         _playerState.update {
@@ -907,7 +908,7 @@ class MusicViewModel(
                 bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
                 shuffle = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode,
-                queue = queue,
+                queue = hydratedQueue,
                 lyrics = if (currentTrack?.id == it.currentTrack?.id) it.lyrics else null,
                 lyricsLoading = if (currentTrack?.id == it.currentTrack?.id) it.lyricsLoading else false,
             )
@@ -986,6 +987,17 @@ class MusicViewModel(
                     ?.let(tracksById::get)
             }
     }
+
+    private fun Track.withCachedYtmMetadata(): Track =
+        ytmMetadataByTrackId[id]?.let(::withYtmMetadata) ?: this
+
+    private fun Track.withYtmMetadata(metadata: YtmPlaybackMetadata): Track =
+        copy(
+            title = metadata.title?.takeIf(String::isNotBlank) ?: title,
+            artist = metadata.artist?.takeIf(String::isNotBlank) ?: artist,
+            durationMs = metadata.durationMs.takeIf { it > 0L } ?: durationMs,
+            artworkUri = metadata.thumbnailUrl?.takeIf(String::isNotBlank)?.let(Uri::parse) ?: artworkUri,
+        )
 
     override fun onCleared() {
         preferences.unregisterSettingsListener(settingsListener)
