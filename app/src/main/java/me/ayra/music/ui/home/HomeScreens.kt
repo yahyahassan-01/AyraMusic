@@ -102,8 +102,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -163,6 +161,8 @@ import me.ayra.music.LibraryState
 import me.ayra.music.PlaylistGroup
 import me.ayra.music.R
 import me.ayra.music.Track
+import me.ayra.music.ui.components.BouncyDropdownMenu
+import me.ayra.music.ui.components.BouncyDropdownMenuItem
 import me.ayra.music.ui.navigation.MainRoute
 import me.ayra.music.ui.navigation.isMainTab
 import me.ayra.music.ui.navigation.MusicNavigator
@@ -1082,12 +1082,12 @@ private fun HomeScreen(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        DropdownMenu(
+                        BouncyDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
                             if (isPlaylistTab) {
-                                DropdownMenuItem(
+                                BouncyDropdownMenuItem(
                                     text = { Text(stringResource(R.string.edit)) },
                                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                     onClick = {
@@ -1102,7 +1102,7 @@ private fun HomeScreen(
                                     },
                                 )
                             } else {
-                                DropdownMenuItem(
+                                BouncyDropdownMenuItem(
                                     text = { Text(stringResource(R.string.edit)) },
                                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                     onClick = {
@@ -1112,7 +1112,7 @@ private fun HomeScreen(
                                     },
                                 )
                             }
-                            DropdownMenuItem(
+                            BouncyDropdownMenuItem(
                                 text = { Text(stringResource(R.string.settings)) },
                                 onClick = {
                                     menuExpanded = false
@@ -2623,8 +2623,8 @@ private fun PlaylistDetailScreen(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        DropdownMenuItem(
+                    BouncyDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        BouncyDropdownMenuItem(
                             text = { Text(stringResource(R.string.edit)) },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                             enabled = isCustomPlaylist,
@@ -2634,7 +2634,7 @@ private fun PlaylistDetailScreen(
                                 editTracks = playlist.tracks
                             },
                         )
-                        DropdownMenuItem(
+                        BouncyDropdownMenuItem(
                             text = { Text(stringResource(R.string.rename)) },
                             enabled = isCustomPlaylist,
                             onClick = {
@@ -2643,7 +2643,7 @@ private fun PlaylistDetailScreen(
                                 renameDialog = true
                             },
                         )
-                        DropdownMenuItem(
+                        BouncyDropdownMenuItem(
                             text = { Text(stringResource(R.string.settings)) },
                             onClick = {
                                 menuExpanded = false
@@ -4987,12 +4987,12 @@ private fun SortHeader(
                 )
             }
         }
-        DropdownMenu(
+        BouncyDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
             options.forEach { option ->
-                DropdownMenuItem(
+                BouncyDropdownMenuItem(
                     text = {
                         Text(
                             option,
@@ -5040,12 +5040,12 @@ private fun ModeHeader(
             }
             Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
-        DropdownMenu(
+        BouncyDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
             options.forEach { option ->
-                DropdownMenuItem(
+                BouncyDropdownMenuItem(
                     text = {
                         Text(
                             option,

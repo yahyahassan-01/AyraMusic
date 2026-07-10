@@ -90,8 +90,6 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -165,6 +163,8 @@ import me.ayra.music.lyrics.LrclibLyricsProvider
 import me.ayra.music.lyrics.LyricsRenderer
 import me.ayra.music.lyrics.LyricsRepository
 import me.ayra.music.lyrics.LyricsSearchResult
+import me.ayra.music.ui.components.BouncyDropdownMenu
+import me.ayra.music.ui.components.BouncyDropdownMenuItem
 import me.ayra.music.util.MusicPreferences
 import me.ayra.music.util.AppEvents
 import me.ayra.music.ytm.YtmFeature
@@ -1195,11 +1195,11 @@ private fun ExpandedPlayerContent(
                                     onClick = { menuExpanded = true },
                                     enabled = enabled,
                                 ) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu)) }
-                                DropdownMenu(
+                                BouncyDropdownMenu(
                                     expanded = menuExpanded,
                                     onDismissRequest = { menuExpanded = false },
                                 ) {
-                                    DropdownMenuItem(
+                                    BouncyDropdownMenuItem(
                                         text = { Text(stringResource(R.string.delete)) },
                                         enabled = track != null,
                                         onClick = {
@@ -1207,7 +1207,7 @@ private fun ExpandedPlayerContent(
                                             confirmDelete = true
                                         },
                                     )
-                                    DropdownMenuItem(
+                                    BouncyDropdownMenuItem(
                                         text = { Text(stringResource(R.string.share)) },
                                         enabled = track != null,
                                         onClick = {
@@ -1215,7 +1215,7 @@ private fun ExpandedPlayerContent(
                                             track?.let(onShareTrack)
                                         },
                                     )
-                                    DropdownMenuItem(
+                                    BouncyDropdownMenuItem(
                                         text = { Text(stringResource(R.string.album)) },
                                         enabled = track != null,
                                         onClick = {
@@ -1223,7 +1223,7 @@ private fun ExpandedPlayerContent(
                                             track?.let(onAlbum)
                                         },
                                     )
-                                    DropdownMenuItem(
+                                    BouncyDropdownMenuItem(
                                         text = { Text(stringResource(R.string.artist)) },
                                         enabled = track != null,
                                         onClick = {
@@ -1232,7 +1232,7 @@ private fun ExpandedPlayerContent(
                                         },
                                     )
                                     if (isVgmstreamTrack) {
-                                        DropdownMenuItem(
+                                        BouncyDropdownMenuItem(
                                             text = { Text(stringResource(R.string.channel_output)) },
                                             onClick = {
                                                 menuExpanded = false
@@ -1240,7 +1240,7 @@ private fun ExpandedPlayerContent(
                                             },
                                         )
                                     }
-                                    DropdownMenuItem(
+                                    BouncyDropdownMenuItem(
                                         text = { Text(stringResource(R.string.settings)) },
                                         onClick = {
                                             menuExpanded = false
@@ -1436,14 +1436,14 @@ private fun LyricsContent(
                 ) {
                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu))
                 }
-                DropdownMenu(
+                BouncyDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
                     val currentLyrics = visibleLyrics
                     val isLocalLyrics = currentLyrics?.source == LyricsRepository.LOCAL_SOURCE
                     if (currentLyrics != null) {
-                        DropdownMenuItem(
+                        BouncyDropdownMenuItem(
                             text = {
                                 Text(
                                     stringResource(
@@ -1453,7 +1453,7 @@ private fun LyricsContent(
                             },
                             onClick = {
                                 menuExpanded = false
-                                val currentTrack = track ?: return@DropdownMenuItem
+                                val currentTrack = track ?: return@BouncyDropdownMenuItem
                                 coroutineScope.launch {
                                     if (isLocalLyrics) {
                                         if (lyricsRepository.deleteLocal(currentTrack)) {
@@ -1466,7 +1466,7 @@ private fun LyricsContent(
                             },
                         )
                     }
-                    DropdownMenuItem(
+                    BouncyDropdownMenuItem(
                         text = { Text(stringResource(R.string.search_lyric)) },
                         onClick = {
                             menuExpanded = false
@@ -1934,11 +1934,11 @@ private fun PlaylistContent(
                         IconButton(onClick = { menuExpanded = true }, enabled = enabled) {
                             Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.playlist_menu))
                         }
-                        DropdownMenu(
+                        BouncyDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
-                            DropdownMenuItem(
+                            BouncyDropdownMenuItem(
                                 text = { Text(stringResource(R.string.add)) },
                                 enabled = true,
                                 onClick = {
@@ -1946,7 +1946,7 @@ private fun PlaylistContent(
                                     onAddTracksToCurrentQueueRoute()
                                 },
                             )
-                            DropdownMenuItem(
+                            BouncyDropdownMenuItem(
                                 text = { Text(stringResource(R.string.edit)) },
                                 enabled = sortedQueue.isNotEmpty(),
                                 onClick = {
@@ -1978,12 +1978,12 @@ private fun PlaylistContent(
                     )
                     Text(playerQueueSortLabel(sortMode))
                 }
-                DropdownMenu(
+                BouncyDropdownMenu(
                     expanded = sortMenuExpanded,
                     onDismissRequest = { sortMenuExpanded = false },
                 ) {
                     PlayerQueueSort.entries.forEach { sort ->
-                        DropdownMenuItem(
+                        BouncyDropdownMenuItem(
                             text = { Text(playerQueueSortLabel(sort)) },
                             onClick = {
                                 sortMode = sort

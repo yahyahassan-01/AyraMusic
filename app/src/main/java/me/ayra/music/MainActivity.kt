@@ -989,7 +989,7 @@ class MusicViewModel(
     }
 
     private fun Track.withCachedYtmMetadata(): Track =
-        ytmMetadataByTrackId[id]?.let(::withYtmMetadata) ?: this
+        ytmMetadataByTrackId[id]?.let { metadata -> withYtmMetadata(metadata) } ?: this
 
     private fun Track.withYtmMetadata(metadata: YtmPlaybackMetadata): Track =
         copy(
