@@ -106,7 +106,7 @@ class HybridPlayer(
                 if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) {
                     maybeAdvanceAfterEnded(player.playbackState)
                 }
-                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && !player.isPlaying && playWhenReady) {
+                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && !player.isPlaying && !player.playWhenReady && playWhenReady) {
                     playWhenReady = false
                 }
                 invalidateStateOnApplicationThread()
