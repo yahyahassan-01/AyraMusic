@@ -7,6 +7,7 @@
     <string name="ok">OK</string>
     <string name="youtube_music_disabled">YouTube Music Disabled</string>
     <string name="youtube_music_disabled_message">YouTube Music is not enabled. Please enable it in Settings to play online music.</string>
+    <string name="youtube_favorites">YouTube Favorites</string>
     <string name="done">Done</string>
     <string name="appearance">Appearance</string>
     <string name="music">Music</string>

@@ -702,6 +702,23 @@ class MusicViewModel(
         toggleFavoriteItem(FavoriteType.Track, trackId.toString())
     }
 
+    fun toggleYtmLike(videoId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val accountRepository = me.ayra.music.ytm.YtmAccountRepository(context)
+            val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
+            if (cookie.isBlank()) return@launch
+
+            val repo = me.ayra.music.ytm.YtmRepository(context)
+            val isLiked = repo.isVideoLiked(videoId, cookie)
+            if (isLiked) {
+                repo.removeFromLiked(videoId, cookie)
+            } else {
+                repo.addToLiked(videoId, cookie)
+            }
+        }
+    }
+
     fun toggleFavoriteItem(
         type: String,
         key: String,
@@ -2073,6 +2090,7 @@ fun MusicApp(
         }
     var pendingExportText by remember { mutableStateOf<String?>(null) }
     var showYtmDisabledDialog by remember { mutableStateOf(false) }
+    var isYtmLiked by remember { mutableStateOf(false) }
     val importPlaylistLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let(viewModel::importPlaylist)
@@ -2218,10 +2236,32 @@ fun MusicApp(
                 },
             )
 
+            // Check YTM liked status when track changes
+            val currentYtmVideoId = playerState.currentTrack?.uri?.scheme == "ytm" &&
+                playerState.currentTrack?.uri?.host?.isNotBlank() == true
+            LaunchedEffect(playerState.currentTrack?.id, currentYtmVideoId) {
+                if (currentYtmVideoId) {
+                    val videoId = playerState.currentTrack?.uri?.host.orEmpty()
+                    if (videoId.isNotBlank()) {
+                        isYtmLiked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val accountRepository = me.ayra.music.ytm.YtmAccountRepository(context)
+                            val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
+                            if (cookie.isBlank()) false
+                            else {
+                                val repo = me.ayra.music.ytm.YtmRepository(context)
+                                repo.isVideoLiked(videoId, cookie)
+                            }
+                        }
+                    }
+                } else {
+                    isYtmLiked = false
+                }
+            }
+
             if (!hidePlayerSheet) {
                 PlayerSheet(
                     playerState = playerState,
-                    isFavorite = playerState.currentTrack?.id in library.favorites,
+                    isFavorite = if (currentYtmVideoId) isYtmLiked else playerState.currentTrack?.id in library.favorites,
                     expandRequest = playerExpandRequest,
                     playlistExpandRequest = playerPlaylistExpandRequest,
                     onExpandRequestConsumed = { playerExpandRequest = 0 },
@@ -2243,7 +2283,15 @@ fun MusicApp(
                     onChannelOutput = { navigator.navigate(MainRoute.Settings) },
                     onAddTracksToCurrentQueueRoute = { navigator.navigate(MainRoute.AddTracksToCurrentQueue) },
                     onReplaceCurrentQueue = viewModel::replaceCurrentQueue,
-                    onToggleFavorite = { playerState.currentTrack?.id?.let(viewModel::toggleFavorite) },
+                    onToggleFavorite = {
+                        val track = playerState.currentTrack
+                        if (track != null && track.uri.scheme == "ytm" && track.uri.host?.isNotBlank() == true) {
+                            viewModel.toggleYtmLike(track.uri.host!!)
+                            isYtmLiked = !isYtmLiked
+                        } else {
+                            track?.id?.let(viewModel::toggleFavorite)
+                        }
+                    },
                     onPlayPause = viewModel::togglePlayPause,
                     onPrevious = viewModel::previous,
                     onNext = viewModel::next,

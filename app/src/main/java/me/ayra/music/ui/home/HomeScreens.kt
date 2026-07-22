@@ -164,8 +164,8 @@ import me.ayra.music.Track
 import me.ayra.music.ui.components.BouncyDropdownMenu
 import me.ayra.music.ui.components.BouncyDropdownMenuItem
 import me.ayra.music.ui.navigation.MainRoute
-import me.ayra.music.ui.navigation.isMainTab
 import me.ayra.music.ui.navigation.MusicNavigator
+import me.ayra.music.ui.navigation.isMainTab
 import me.ayra.music.ui.player.AlbumArt
 import me.ayra.music.ui.settings.SettingsScreen
 import me.ayra.music.util.MusicPreferences
@@ -185,6 +185,22 @@ enum class HomeTab(
     Album(R.string.album),
     Artist(R.string.artist),
     Folder(R.string.folder),
+}
+
+private object YtmLikedMusicCache {
+    private var cachedPlaylist: me.ayra.music.ytm.YtmPlaylist? = null
+    private var fetchAttempted = false
+
+    fun get(): me.ayra.music.ytm.YtmPlaylist? = cachedPlaylist
+
+    fun set(playlist: me.ayra.music.ytm.YtmPlaylist?) {
+        if (playlist != null) {
+            cachedPlaylist = playlist
+            fetchAttempted = true
+        }
+    }
+
+    fun hasAttemptedFetch(): Boolean = fetchAttempted
 }
 
 private enum class TrackSort(
@@ -424,6 +440,7 @@ fun MainScreen(
                             onTrackMenu = { trackMenuTrack = it },
                             initialTabIndex = initialTabIndex,
                             onTabSelected = onTabSelected,
+                            onNavigate = { navigate(it) },
                             modifier = Modifier.fillMaxSize().hazeSource(navigationHazeState),
                         )
                     }
@@ -917,6 +934,7 @@ private fun HomeScreen(
     initialTabIndex: Int,
     onTabSelected: (Int) -> Unit,
     youtubeMusicEnabled: Boolean,
+    onNavigate: (MainRoute) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1207,6 +1225,7 @@ private fun HomeScreen(
                                 onRenamePlaylist = onRenamePlaylist,
                                 onDeletePlaylists = onDeletePlaylists,
                                 onAddTracksToRoute = onAddTracksToRoute,
+                                onYtmPlaylistClick = { browseId -> onNavigate(MainRoute.YtmPlaylist(browseId)) },
                             )
                         }
 
@@ -2056,8 +2075,12 @@ private fun PlaylistTab(
     onRenamePlaylist: (String, String) -> Unit,
     onDeletePlaylists: (List<String>) -> Unit,
     onAddTracksToRoute: (List<Track>) -> Unit,
+    ytmLikedMusic: me.ayra.music.ytm.YtmPlaylist? = null,
+    onYtmPlaylistClick: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val isYtmEnabled = remember { YtmFeature.isEnabled(context) }
+    var fetchedYtmLikedMusic by remember { mutableStateOf<me.ayra.music.ytm.YtmPlaylist?>(ytmLikedMusic ?: YtmLikedMusicCache.get()) }
     val listState = rememberHomeLazyListState()
     var createDialog by rememberSaveable { mutableStateOf(false) }
     var playlistName by rememberSaveable { mutableStateOf("") }
@@ -2080,6 +2103,34 @@ private fun PlaylistTab(
             customPlaylists.filter { it.id in selected }
         }
     val selectedTracks = remember(selectedPlaylists) { selectedPlaylists.flatMap { it.tracks }.distinctBy { it.id } }
+
+    // Fetch YTM liked music only if not cached
+    LaunchedEffect(isYtmEnabled) {
+        if (isYtmEnabled && !YtmLikedMusicCache.hasAttemptedFetch() && fetchedYtmLikedMusic == null) {
+            val accountRepository =
+                me.ayra.music.ytm
+                    .YtmAccountRepository(context)
+            val hasAccount = accountRepository.getSelectedAccount() != null
+            if (hasAccount) {
+                val prefs = context.getSharedPreferences("ytm_prefs", android.content.Context.MODE_PRIVATE)
+                val countryCode = prefs.getString("ytm_country_content", "US") ?: "US"
+                val repo =
+                    me.ayra.music.ytm
+                        .YtmRepository(context)
+                repo
+                    .getLibrary(countryCode)
+                    .onSuccess { result ->
+                        fetchedYtmLikedMusic = result.likedMusic
+                        YtmLikedMusicCache.set(result.likedMusic)
+                    }.onFailure {
+                        YtmLikedMusicCache.set(null)
+                    }
+            } else {
+                YtmLikedMusicCache.set(null)
+            }
+        }
+    }
+
     if (library.tracks.isEmpty()) {
         EmptyPanel(stringResource(R.string.playlist_empty))
         return
@@ -2199,6 +2250,50 @@ private fun PlaylistTab(
                                     Modifier
                                         .width(150.dp)
                                         .clickable { onPlaylistClick(playlist) },
+                            )
+                        }
+                    }
+                }
+                if (fetchedYtmLikedMusic != null) {
+                    item {
+                        Column {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onYtmPlaylistClick(fetchedYtmLikedMusic!!.browseId ?: fetchedYtmLikedMusic!!.id) }
+                                        .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AlbumArt(
+                                    fetchedYtmLikedMusic!!.thumbnailUrl?.let { android.net.Uri.parse(it) },
+                                    Modifier.size(56.dp),
+                                    RoundedCornerShape(13.dp),
+                                )
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .weight(1f)
+                                            .padding(start = 14.dp),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.youtube_favorites),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 19.sp,
+                                    )
+                                    Text(
+                                        fetchedYtmLikedMusic!!.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 14.sp,
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 68.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                             )
                         }
                     }

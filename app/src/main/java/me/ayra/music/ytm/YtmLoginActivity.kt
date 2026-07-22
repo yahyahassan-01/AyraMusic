@@ -142,9 +142,6 @@ class YtmLoginActivity : ComponentActivity() {
 
             if (name.isBlank() && email.isBlank()) {
                 setResult(RESULT_CANCELED)
-                CookieManager.getInstance().apply {
-                    removeAllCookies { }
-                }
                 finish()
             }
 
@@ -168,9 +165,6 @@ class YtmLoginActivity : ComponentActivity() {
                         putExtra(EXTRA_ACCOUNT_EMAIL, account.email)
                     }
                 setResult(RESULT_OK, resultIntent)
-                CookieManager.getInstance().apply {
-                    removeAllCookies { }
-                }
                 finish()
             }
         }
@@ -178,7 +172,7 @@ class YtmLoginActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "YTM_LOGIN"
-        const val LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https://music.youtube.com"
+        const val LOGIN_URL = "https://accounts.google.com/AddSession?continue=https://music.youtube.com"
         const val EXTRA_ACCOUNT_NAME = "account_name"
         const val EXTRA_ACCOUNT_EMAIL = "account_email"
         private const val LOGIN_URL_PREFIX = "https://myaccount.google.com/"
