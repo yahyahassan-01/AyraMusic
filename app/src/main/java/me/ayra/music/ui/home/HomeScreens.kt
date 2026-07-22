@@ -503,6 +503,7 @@ fun MainScreen(
                             fancyBackgroundEnabled = fancyBackgroundEnabled,
                             onNavigate = { navigate(it) },
                             onYtmTrackClick = onYtmTrackClick,
+                            onPlaylistClick = { navigate(MainRoute.Playlist(it.id)) },
                             modifier = Modifier.fillMaxSize().hazeSource(navigationHazeState),
                         )
                     }
@@ -605,6 +606,7 @@ private fun DetailHost(
     fancyBackgroundEnabled: Boolean,
     onNavigate: (MainRoute) -> Unit = {},
     onYtmTrackClick: (me.ayra.music.ytm.YtmSong, List<me.ayra.music.ytm.YtmSong>) -> Unit = { _, _ -> },
+    onPlaylistClick: (PlaylistGroup) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     when (route) {
@@ -621,6 +623,7 @@ private fun DetailHost(
                 onSettings = onSettings,
                 onNavigate = onNavigate,
                 onYtmTrackClick = onYtmTrackClick,
+                onPlaylistClick = onPlaylistClick,
                 fancyBackgroundEnabled = fancyBackgroundEnabled,
                 modifier = modifier,
             )

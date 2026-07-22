@@ -10,6 +10,7 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -172,7 +173,7 @@ class YtmLoginActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "YTM_LOGIN"
-        const val LOGIN_URL = "https://accounts.google.com/AddSession?continue=https://music.youtube.com"
+        const val LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https://music.youtube.com"
         const val EXTRA_ACCOUNT_NAME = "account_name"
         const val EXTRA_ACCOUNT_EMAIL = "account_email"
         private const val LOGIN_URL_PREFIX = "https://myaccount.google.com/"

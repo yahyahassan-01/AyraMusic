@@ -6,8 +6,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.request.header
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -2068,37 +2068,42 @@ class YtmRepository(
         }
     }
 
-    suspend fun addToLiked(videoId: String, cookie: String): Boolean {
+    suspend fun addToLiked(
+        videoId: String,
+        cookie: String,
+    ): Boolean {
         if (cookie.isBlank()) return false
         return runCatching {
             val sapisidHash = getSapisidHash(cookie)
-            val body = buildJsonObject {
-                putJsonObject("context") {
-                    putJsonObject("client") {
-                        put("clientName", CLIENT_NAME)
-                        put("clientVersion", CLIENT_VERSION)
+            val body =
+                buildJsonObject {
+                    putJsonObject("context") {
+                        putJsonObject("client") {
+                            put("clientName", CLIENT_NAME)
+                            put("clientVersion", CLIENT_VERSION)
+                        }
                     }
-                }
-                putJsonObject("target") {
-                    put("videoId", videoId)
-                }
-            }.toString()
+                    putJsonObject("target") {
+                        put("videoId", videoId)
+                    }
+                }.toString()
 
-            val response = client.post("https://music.youtube.com/youtubei/v1/like/like?prettyPrint=false") {
-                header("Cookie", cookie)
-                if (sapisidHash.isNotBlank()) {
-                    header("Authorization", sapisidHash)
+            val response =
+                client.post("https://music.youtube.com/youtubei/v1/like/like?prettyPrint=false") {
+                    header("Cookie", cookie)
+                    if (sapisidHash.isNotBlank()) {
+                        header("Authorization", sapisidHash)
+                    }
+                    header("X-Origin", "https://music.youtube.com")
+                    header("X-Goog-AuthUser", "0")
+                    header("X-YouTube-Client-Name", "67")
+                    header("X-YouTube-Client-Version", CLIENT_VERSION)
+                    header("User-Agent", USER_AGENT)
+                    header("Referer", "https://music.youtube.com/")
+                    header("Origin", "https://music.youtube.com")
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
                 }
-                header("X-Origin", "https://music.youtube.com")
-                header("X-Goog-AuthUser", "0")
-                header("X-YouTube-Client-Name", "67")
-                header("X-YouTube-Client-Version", CLIENT_VERSION)
-                header("User-Agent", USER_AGENT)
-                header("Referer", "https://music.youtube.com/")
-                header("Origin", "https://music.youtube.com")
-                contentType(ContentType.Application.Json)
-                setBody(body)
-            }
 
             Log.d(TAG, "addToLiked() videoId=$videoId status=${response.status}")
             response.status.value in 200..299
@@ -2108,37 +2113,42 @@ class YtmRepository(
         }
     }
 
-    suspend fun removeFromLiked(videoId: String, cookie: String): Boolean {
+    suspend fun removeFromLiked(
+        videoId: String,
+        cookie: String,
+    ): Boolean {
         if (cookie.isBlank()) return false
         return runCatching {
             val sapisidHash = getSapisidHash(cookie)
-            val body = buildJsonObject {
-                putJsonObject("context") {
-                    putJsonObject("client") {
-                        put("clientName", CLIENT_NAME)
-                        put("clientVersion", CLIENT_VERSION)
+            val body =
+                buildJsonObject {
+                    putJsonObject("context") {
+                        putJsonObject("client") {
+                            put("clientName", CLIENT_NAME)
+                            put("clientVersion", CLIENT_VERSION)
+                        }
                     }
-                }
-                putJsonObject("target") {
-                    put("videoId", videoId)
-                }
-            }.toString()
+                    putJsonObject("target") {
+                        put("videoId", videoId)
+                    }
+                }.toString()
 
-            val response = client.post("https://music.youtube.com/youtubei/v1/like/removelike?prettyPrint=false") {
-                header("Cookie", cookie)
-                if (sapisidHash.isNotBlank()) {
-                    header("Authorization", sapisidHash)
+            val response =
+                client.post("https://music.youtube.com/youtubei/v1/like/removelike?prettyPrint=false") {
+                    header("Cookie", cookie)
+                    if (sapisidHash.isNotBlank()) {
+                        header("Authorization", sapisidHash)
+                    }
+                    header("X-Origin", "https://music.youtube.com")
+                    header("X-Goog-AuthUser", "0")
+                    header("X-YouTube-Client-Name", "67")
+                    header("X-YouTube-Client-Version", CLIENT_VERSION)
+                    header("User-Agent", USER_AGENT)
+                    header("Referer", "https://music.youtube.com/")
+                    header("Origin", "https://music.youtube.com")
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
                 }
-                header("X-Origin", "https://music.youtube.com")
-                header("X-Goog-AuthUser", "0")
-                header("X-YouTube-Client-Name", "67")
-                header("X-YouTube-Client-Version", CLIENT_VERSION)
-                header("User-Agent", USER_AGENT)
-                header("Referer", "https://music.youtube.com/")
-                header("Origin", "https://music.youtube.com")
-                contentType(ContentType.Application.Json)
-                setBody(body)
-            }
 
             Log.d(TAG, "removeFromLiked() videoId=$videoId status=${response.status}")
             response.status.value in 200..299
@@ -2148,7 +2158,10 @@ class YtmRepository(
         }
     }
 
-    suspend fun isVideoLiked(videoId: String, cookie: String): Boolean {
+    suspend fun isVideoLiked(
+        videoId: String,
+        cookie: String,
+    ): Boolean {
         if (cookie.isBlank()) return false
         return runCatching {
             val library = getLibrary("US").getOrNull() ?: return false
