@@ -7,6 +7,8 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.header
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -1673,12 +1675,36 @@ class YtmRepository(
                     thumbnailUrl = it.findFirstThumbnail(),
                 )
             }
+        val playbackTracking =
+            root["playbackTracking"]?.jsonObject?.let { pt ->
+                PlayerResponse.PlaybackTracking(
+                    videostatsPlaybackUrl =
+                        pt["videostatsPlaybackUrl"]?.jsonObject?.let { url ->
+                            PlayerResponse.PlaybackTracking.UrlHolder(
+                                baseUrl = url["baseUrl"]?.jsonPrimitive?.content,
+                            )
+                        },
+                    videostatsWatchtimeUrl =
+                        pt["videostatsWatchtimeUrl"]?.jsonObject?.let { url ->
+                            PlayerResponse.PlaybackTracking.UrlHolder(
+                                baseUrl = url["baseUrl"]?.jsonPrimitive?.content,
+                            )
+                        },
+                    atrUrl =
+                        pt["atrUrl"]?.jsonObject?.let { url ->
+                            PlayerResponse.PlaybackTracking.UrlHolder(
+                                baseUrl = url["baseUrl"]?.jsonPrimitive?.content,
+                            )
+                        },
+                )
+            }
 
         val result =
             PlayerResponse(
                 playabilityStatus = playabilityStatus,
                 streamingData = streamingData,
                 videoDetails = videoDetails,
+                playbackTracking = playbackTracking,
             )
 
         if (result.playabilityStatus?.status == "OK") {
@@ -1927,6 +1953,120 @@ class YtmRepository(
                 }.distinct()
                 .take(8)
         }.getOrElse { emptyList() }
+
+    suspend fun reportPlaybackHistory(
+        videoId: String,
+        cookie: String,
+        durationMs: Long,
+        playbackTracking: PlayerResponse.PlaybackTracking?,
+    ) {
+        if (cookie.isBlank() || playbackTracking == null) return
+        val playbackUrl = playbackTracking.videostatsPlaybackUrl?.baseUrl
+        val watchtimeUrl = playbackTracking.videostatsWatchtimeUrl?.baseUrl
+        val atrUrl = playbackTracking.atrUrl?.baseUrl
+        if (playbackUrl.isNullOrBlank()) return
+
+        val cpn = generateCpn()
+        val sapisidHash = getSapisidHash(cookie)
+        Log.d(TAG, "reportPlaybackHistory() videoId= cpn=")
+
+        // Replace s.youtube.com with music.youtube.com for all tracking URLs
+        val fixedPlaybackUrl = playbackUrl.replace("https://s.youtube.com", "https://music.youtube.com")
+        val fixedWatchtimeUrl = watchtimeUrl?.replace("https://s.youtube.com", "https://music.youtube.com")
+        val fixedAtrUrl = atrUrl?.replace("https://s.youtube.com", "https://music.youtube.com")
+
+        // Step 1: Call videostatsPlaybackUrl (init playback)
+        runCatching {
+            client.get(fixedPlaybackUrl) {
+                header("Cookie", cookie)
+                if (sapisidHash.isNotBlank()) {
+                    header("Authorization", sapisidHash)
+                }
+                header("X-Origin", "https://music.youtube.com")
+                header("User-Agent", USER_AGENT)
+                parameter("ver", "2")
+                parameter("c", "WEB_REMIX")
+                parameter("cpn", cpn)
+            }
+            Log.d(TAG, "reportPlaybackHistory() playback done for videoId=")
+        }.onFailure { e ->
+            Log.e(TAG, "reportPlaybackHistory() playback failed for videoId=", e)
+        }
+
+        // Step 2: Call videostatsWatchtimeUrl (first watchtime: 0 to 5.54)
+        if (!fixedWatchtimeUrl.isNullOrBlank()) {
+            runCatching {
+                client.get(fixedWatchtimeUrl) {
+                    header("Cookie", cookie)
+                    if (sapisidHash.isNotBlank()) {
+                        header("Authorization", sapisidHash)
+                    }
+                    header("X-Origin", "https://music.youtube.com")
+                    header("User-Agent", USER_AGENT)
+                    parameter("ver", "2")
+                    parameter("c", "WEB_REMIX")
+                    parameter("cpn", cpn)
+                    parameter("st", "0")
+                    parameter("et", "5.54")
+                }
+                Log.d(TAG, "reportPlaybackHistory() first watchtime done for videoId=")
+            }.onFailure { e ->
+                Log.e(TAG, "reportPlaybackHistory() first watchtime failed for videoId=", e)
+            }
+        }
+
+        // Step 3: Call atrUrl (after track record)
+        if (!fixedAtrUrl.isNullOrBlank()) {
+            runCatching {
+                client.post(fixedAtrUrl) {
+                    header("Cookie", cookie)
+                    if (sapisidHash.isNotBlank()) {
+                        header("Authorization", sapisidHash)
+                    }
+                    header("X-Origin", "https://music.youtube.com")
+                    header("User-Agent", USER_AGENT)
+                    parameter("cpn", cpn)
+                }
+                Log.d(TAG, "reportPlaybackHistory() atr done for videoId=")
+            }.onFailure { e ->
+                Log.e(TAG, "reportPlaybackHistory() atr failed for videoId=", e)
+            }
+        }
+
+        // Step 4: Call videostatsWatchtimeUrl again with full watchtime
+        if (!fixedWatchtimeUrl.isNullOrBlank() && durationMs > 0) {
+            val durationSec = (durationMs / 1000.0).toString()
+            runCatching {
+                client.get(fixedWatchtimeUrl) {
+                    header("Cookie", cookie)
+                    if (sapisidHash.isNotBlank()) {
+                        header("Authorization", sapisidHash)
+                    }
+                    header("X-Origin", "https://music.youtube.com")
+                    header("User-Agent", USER_AGENT)
+                    parameter("ver", "2")
+                    parameter("c", "WEB_REMIX")
+                    parameter("cpn", cpn)
+                    parameter("st", "0,5.54")
+                    parameter("et", "5.54,")
+                }
+                Log.d(TAG, "reportPlaybackHistory() full watchtime done for videoId=")
+            }.onFailure { e ->
+                Log.e(TAG, "reportPlaybackHistory() full watchtime failed for videoId=", e)
+            }
+        }
+
+        Log.d(TAG, "reportPlaybackHistory() completed for videoId=")
+    }
+
+    private fun generateCpn(): String {
+        val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        return buildString(16) {
+            repeat(16) {
+                append(chars.random())
+            }
+        }
+    }
 
     companion object {
         const val TAG = "YtmRepo"

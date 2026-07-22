@@ -14,6 +14,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import me.ayra.music.util.AppEvents
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 object YtmStreamExtractor {
@@ -65,6 +68,16 @@ object YtmStreamExtractor {
                     repo.resolveAudioUrlsForVideo(playerResponse, videoId)
                 }
                 Log.d(TAG, "resolveAudioUrls() videoId=$videoId found ${urls.size} URLs")
+
+                // Report playback history if enabled
+                val prefs = ctx.getSharedPreferences("ytm_prefs", android.content.Context.MODE_PRIVATE)
+                if (prefs.getBoolean("ytm_send_history_feedback", true) && cookie.isNotBlank()) {
+                    val durationMs = playerResponse.videoDetails?.lengthSeconds?.toLongOrNull()?.times(1000L) ?: 0L
+                    CoroutineScope(Dispatchers.IO).launch {
+                        repo.reportPlaybackHistory(videoId, cookie, durationMs, playerResponse.playbackTracking)
+                    }
+                }
+
                 urls
             } catch (e: Exception) {
                 Log.e(TAG, "resolveAudioUrls() failed for $videoId", e)
