@@ -1152,7 +1152,7 @@ private fun HomeScreen(
             else -> {
                 HorizontalPager(
                     state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(bottom = if (youtubeMusicEnabled) 84.dp else 0.dp),
                     userScrollEnabled = !anyEditMode,
                 ) { page ->
                     val pageTab = tabs[page]

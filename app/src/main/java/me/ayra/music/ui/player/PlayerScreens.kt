@@ -1323,6 +1323,7 @@ private fun ExpandedPlayerContent(
             loading = ytmVideoId != null && playerState.isBuffering && playerState.positionMs <= 0L,
             enabled = enabled,
             accent = seekAccent,
+            showBufferedProgress = ytmVideoId != null,
             onSeek = onSeek,
         )
         Controls(
@@ -2195,6 +2196,7 @@ private fun SeekBar(
     loading: Boolean,
     enabled: Boolean,
     accent: Color,
+    showBufferedProgress: Boolean,
     onSeek: (Long) -> Unit,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -2292,13 +2294,15 @@ private fun SeekBar(
                     cap = StrokeCap.Round,
                 )
             }
-            drawLine(
-                color = Color.White.copy(alpha = if (enabled && safeDuration > 0L) 0.62f else 0.18f),
-                start = Offset(0f, centerY),
-                end = Offset(bufferedX, centerY),
-                strokeWidth = trackHeight,
-                cap = StrokeCap.Round,
-            )
+            if (showBufferedProgress) {
+                drawLine(
+                    color = Color.White.copy(alpha = if (enabled && safeDuration > 0L) 0.62f else 0.18f),
+                    start = Offset(0f, centerY),
+                    end = Offset(bufferedX, centerY),
+                    strokeWidth = trackHeight,
+                    cap = StrokeCap.Round,
+                )
+            }
             if (progress < 0.995f && bufferedProgress <= progress + 0.01f && enabled && safeDuration > 0L) {
                 drawLine(
                     color = inactiveColor,
