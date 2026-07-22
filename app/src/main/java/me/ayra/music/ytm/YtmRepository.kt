@@ -1774,6 +1774,35 @@ class YtmRepository(
             root.findObject("activeAccountHeaderRenderer")
                 ?: return null
 
+        val email =
+            active["email"]
+                ?.jsonObject
+                ?.get("runs")
+                ?.jsonArray
+                ?.firstOrNull()
+                ?.jsonObject
+                ?.get("text")
+                ?.jsonPrimitive
+                ?.content
+                ?: ""
+
+        // Fallback to channelHandle if email is empty
+        val channelHandle =
+            if (email.isBlank()) {
+                active["channelHandle"]
+                    ?.jsonObject
+                    ?.get("runs")
+                    ?.jsonArray
+                    ?.firstOrNull()
+                    ?.jsonObject
+                    ?.get("text")
+                    ?.jsonPrimitive
+                    ?.content
+                    ?: ""
+            } else {
+                ""
+            }
+
         return AccountInfo(
             name =
                 active["accountName"]
@@ -1786,17 +1815,7 @@ class YtmRepository(
                     ?.jsonPrimitive
                     ?.content
                     ?: "",
-            email =
-                active["email"]
-                    ?.jsonObject
-                    ?.get("runs")
-                    ?.jsonArray
-                    ?.firstOrNull()
-                    ?.jsonObject
-                    ?.get("text")
-                    ?.jsonPrimitive
-                    ?.content
-                    ?: "",
+            email = email.ifBlank { channelHandle },
             thumbnailUrl =
                 active["accountPhoto"]
                     ?.jsonObject

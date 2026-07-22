@@ -119,7 +119,7 @@ import me.ayra.music.ytm.YtmStreamCache
 import kotlin.math.roundToInt
 
 private const val ABOUT_TELEGRAM_URL = "https://t.me/AyraHikari"
-private const val ABOUT_GITHUB_URL = "https://github.com/AyraHikari"
+private const val ABOUT_GITHUB_URL = "https://github.com/AyraHikari/AyraMusic"
 
 private enum class SettingsCategory(
     @StringRes val titleRes: Int,

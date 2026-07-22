@@ -56,6 +56,7 @@ class YtmLoginActivity : ComponentActivity() {
                     AndroidView(
                         factory = { context ->
                             CookieManager.getInstance().apply {
+                                removeAllCookies { }
                                 setAcceptCookie(true)
                             }
                             WebView(context).apply {
@@ -141,7 +142,7 @@ class YtmLoginActivity : ComponentActivity() {
             val email = accountInfo?.email.orEmpty()
             val thumbnailUrl = accountInfo?.thumbnailUrl
 
-            if (name.isBlank() && email.isBlank()) {
+            if (name == "" && email == "") {
                 setResult(RESULT_CANCELED)
                 finish()
             }
@@ -173,7 +174,9 @@ class YtmLoginActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "YTM_LOGIN"
-        const val LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https://music.youtube.com"
+        const val LOGIN_URL =
+            "https://accounts.google.com/AccountChooser?continue=" +
+                "https://music.youtube.com/signin?action_handle_signin=true&authuser=0"
         const val EXTRA_ACCOUNT_NAME = "account_name"
         const val EXTRA_ACCOUNT_EMAIL = "account_email"
         private const val LOGIN_URL_PREFIX = "https://myaccount.google.com/"
