@@ -54,7 +54,10 @@ class YtmLoginActivity : ComponentActivity() {
                     }
                     AndroidView(
                         factory = { context ->
-                            CookieManager.getInstance().apply { setAcceptCookie(true) }
+                            CookieManager.getInstance().apply {
+                                removeAllCookies { }
+                                setAcceptCookie(true)
+                            }
                             WebView(context).apply {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true

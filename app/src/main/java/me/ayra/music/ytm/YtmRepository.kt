@@ -13,6 +13,8 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,8 +26,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.security.MessageDigest
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 class YtmRepository(
     context: Context,
@@ -756,8 +756,7 @@ class YtmRepository(
             (
                 root.findObjects("musicResponsiveListItemRenderer").mapNotNull(::parseMusicResponsiveItem) +
                     root.findObjects("musicTwoRowItemRenderer").mapNotNull(::parseMusicTwoRowItem)
-            )
-                .filterIsInstance<YtmItem.Playlist>()
+            ).filterIsInstance<YtmItem.Playlist>()
                 .map { it.playlist }
                 .distinctBy { it.id }
         Log.d(TAG, "parseLibraryResponse() found ${parsed.size} playlists")
@@ -782,7 +781,8 @@ class YtmRepository(
         }
 
         val songs =
-            root.findObjects("musicResponsiveListItemRenderer")
+            root
+                .findObjects("musicResponsiveListItemRenderer")
                 .mapNotNull(::parseMusicResponsiveItem)
                 .filterIsInstance<YtmItem.Song>()
                 .map { it.song }
@@ -799,7 +799,8 @@ class YtmRepository(
     private fun parseHistoryResponse(text: String): List<YtmSong> =
         runCatching {
             val root = json.parseToJsonElement(text)
-            root.findObjects("musicResponsiveListItemRenderer")
+            root
+                .findObjects("musicResponsiveListItemRenderer")
                 .mapNotNull(::parseMusicResponsiveItem)
                 .filterIsInstance<YtmItem.Song>()
                 .map { it.song }
@@ -825,7 +826,8 @@ class YtmRepository(
         val year = subtitleRuns.firstOrNull { YEAR_REGEX.containsMatchIn(it) }.orEmpty()
         val thumbnail = header?.findFirstThumbnail()
         val songs =
-            root.findObjects("musicResponsiveListItemRenderer")
+            root
+                .findObjects("musicResponsiveListItemRenderer")
                 .mapNotNull { renderer -> parseAlbumSong(renderer, title, artist, thumbnail) }
                 .distinctBy { it.id }
         return YtmAlbumDetail(title, artist, year, thumbnail, songs)
@@ -1806,6 +1808,7 @@ class YtmRepository(
 
     private fun JsonElement.findObjects(key: String): List<JsonObject> {
         val results = mutableListOf<JsonObject>()
+
         fun visit(element: JsonElement) {
             when (element) {
                 is JsonObject -> {
@@ -1814,8 +1817,14 @@ class YtmRepository(
                     }
                     element.values.forEach(::visit)
                 }
-                is JsonArray -> element.forEach(::visit)
-                else -> Unit
+
+                is JsonArray -> {
+                    element.forEach(::visit)
+                }
+
+                else -> {
+                    Unit
+                }
             }
         }
         visit(this)
@@ -1830,8 +1839,14 @@ class YtmRepository(
                 }
                 values.forEach { child -> child.findFirstString(key)?.let { return it } }
             }
-            is JsonArray -> forEach { child -> child.findFirstString(key)?.let { return it } }
-            else -> Unit
+
+            is JsonArray -> {
+                forEach { child -> child.findFirstString(key)?.let { return it } }
+            }
+
+            else -> {
+                Unit
+            }
         }
         return null
     }
@@ -1856,8 +1871,14 @@ class YtmRepository(
                     ?.let { return it }
                 values.forEach { child -> child.findFirstThumbnail()?.let { return it } }
             }
-            is JsonArray -> forEach { child -> child.findFirstThumbnail()?.let { return it } }
-            else -> Unit
+
+            is JsonArray -> {
+                forEach { child -> child.findFirstThumbnail()?.let { return it } }
+            }
+
+            else -> {
+                Unit
+            }
         }
         return null
     }
@@ -1871,8 +1892,14 @@ class YtmRepository(
                         .orEmpty()
                 runs.ifEmpty { values.flatMap { it.findTextRuns() } }
             }
-            is JsonArray -> flatMap { it.findTextRuns() }
-            else -> emptyList()
+
+            is JsonArray -> {
+                flatMap { it.findTextRuns() }
+            }
+
+            else -> {
+                emptyList()
+            }
         }
 
     private fun String.parseDurationMs(): Long {
@@ -1883,15 +1910,20 @@ class YtmRepository(
 
     private fun parseSearchSuggestions(text: String): List<String> =
         runCatching {
-            json.parseToJsonElement(text)
+            json
+                .parseToJsonElement(text)
                 .findObjects("searchSuggestionRenderer")
                 .mapNotNull { renderer ->
                     renderer["suggestion"]
                         ?.jsonObject
                         ?.get("runs")
                         ?.jsonArray
-                        ?.joinToString("") { it.jsonObject["text"]?.jsonPrimitive?.content.orEmpty() }
-                        ?.takeIf(String::isNotBlank)
+                        ?.joinToString("") {
+                            it.jsonObject["text"]
+                                ?.jsonPrimitive
+                                ?.content
+                                .orEmpty()
+                        }?.takeIf(String::isNotBlank)
                 }.distinct()
                 .take(8)
         }.getOrElse { emptyList() }
@@ -1901,8 +1933,7 @@ class YtmRepository(
         const val CLIENT_NAME = "WEB_REMIX"
         const val CLIENT_VERSION = "1.20260304.03.00"
         const val USER_AGENT =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) io.stillhq.swai.com.microsoft.teams/0.0 Chrome/142.0.7444.235 Safari/537.36"
         const val BROWSE_URL = "https://music.youtube.com/youtubei/v1/browse"
         const val SEARCH_URL = "https://music.youtube.com/youtubei/v1/search"
         const val ACCOUNT_MENU_URL = "https://music.youtube.com/youtubei/v1/account/account_menu"
