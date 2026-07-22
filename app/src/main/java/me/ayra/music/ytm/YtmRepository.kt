@@ -1759,7 +1759,7 @@ class YtmRepository(
                     ?.get("text")
                     ?.jsonPrimitive
                     ?.content
-                    ?: "YouTube User",
+                    ?: "",
             email =
                 active["email"]
                     ?.jsonObject

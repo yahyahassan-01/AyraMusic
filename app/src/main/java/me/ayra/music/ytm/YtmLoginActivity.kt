@@ -55,7 +55,6 @@ class YtmLoginActivity : ComponentActivity() {
                     AndroidView(
                         factory = { context ->
                             CookieManager.getInstance().apply {
-                                removeAllCookies { }
                                 setAcceptCookie(true)
                             }
                             WebView(context).apply {
@@ -137,9 +136,17 @@ class YtmLoginActivity : ComponentActivity() {
             val accountInfo = repo.refreshAccount(fullCookie)
             repo.close()
 
-            val name = accountInfo?.name.orEmpty().ifBlank { "YouTube User" }
-            val email = accountInfo?.email.orEmpty().ifBlank { name }
+            val name = accountInfo?.name.orEmpty()
+            val email = accountInfo?.email.orEmpty()
             val thumbnailUrl = accountInfo?.thumbnailUrl
+
+            if (name.isBlank() && email.isBlank()) {
+                setResult(RESULT_CANCELED)
+                CookieManager.getInstance().apply {
+                    removeAllCookies { }
+                }
+                finish()
+            }
 
             val account =
                 YoutubeMusicAccount(
@@ -151,8 +158,6 @@ class YtmLoginActivity : ComponentActivity() {
                 )
 
             val accountRepo = YtmAccountRepository(applicationContext)
-            val existing = accountRepo.loadAccounts()
-            existing.forEach { accountRepo.removeAccount(it.email) }
             accountRepo.addAccount(account)
 
             withContext(Dispatchers.Main) {
@@ -163,6 +168,9 @@ class YtmLoginActivity : ComponentActivity() {
                         putExtra(EXTRA_ACCOUNT_EMAIL, account.email)
                     }
                 setResult(RESULT_OK, resultIntent)
+                CookieManager.getInstance().apply {
+                    removeAllCookies { }
+                }
                 finish()
             }
         }

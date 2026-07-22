@@ -862,11 +862,19 @@ private fun CollapsedPlayerContent(
             modifier = Modifier.size(40.dp),
             enabled = enabled && track != null,
         ) {
-            Icon(
-                if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = "Play or pause",
-                modifier = Modifier.size(20.dp),
-            )
+            if (playerState.isBuffering) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = accent.onContainer,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = "Play or pause",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         IconButton(
             onClick = onNext,
@@ -1328,6 +1336,7 @@ private fun ExpandedPlayerContent(
         )
         Controls(
             isPlaying = playerState.isPlaying,
+            isBuffering = playerState.isBuffering,
             shuffle = playerState.shuffle,
             repeatMode = playerState.repeatMode,
             hasTrack = track != null,
@@ -2336,6 +2345,7 @@ private fun SeekBar(
 @Composable
 private fun Controls(
     isPlaying: Boolean,
+    isBuffering: Boolean,
     shuffle: Boolean,
     repeatMode: Int,
     hasTrack: Boolean,
@@ -2367,11 +2377,19 @@ private fun Controls(
             Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(38.dp))
         }
         IconButton(onClick = onPlayPause, enabled = enabled && hasTrack, modifier = Modifier.size(72.dp)) {
-            Icon(
-                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = "Play or pause",
-                modifier = Modifier.size(54.dp),
-            )
+            if (isBuffering) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(54.dp),
+                    color = accent,
+                    strokeWidth = 4.dp,
+                )
+            } else {
+                Icon(
+                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = "Play or pause",
+                    modifier = Modifier.size(54.dp),
+                )
+            }
         }
         IconButton(onClick = onNext, enabled = enabled && hasTrack) {
             Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(38.dp))

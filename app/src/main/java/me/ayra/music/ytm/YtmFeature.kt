@@ -11,6 +11,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -2038,6 +2040,8 @@ private fun AccountDialog(
     onRemoveAccount: (YoutubeMusicAccount) -> Unit,
     onLogoutAll: () -> Unit,
 ) {
+    var accountToRemove by remember { mutableStateOf<YoutubeMusicAccount?>(null) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(ytmString("account", "Account")) },
@@ -2056,7 +2060,10 @@ private fun AccountDialog(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onSelectAccount(account) }
+                                    .combinedClickable(
+                                        onClick = { onSelectAccount(account) },
+                                        onLongClick = { accountToRemove = account }
+                                    )
                                     .padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -2123,6 +2130,29 @@ private fun AccountDialog(
             }
         },
     )
+
+    accountToRemove?.let { account ->
+        AlertDialog(
+            onDismissRequest = { accountToRemove = null },
+            title = { Text(ytmString("remove_account", "Remove account")) },
+            text = {
+                Text(ytmString("remove_account_confirm", "Remove %s? This will sign out from this account.").replace("%s", account.name))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemoveAccount(account)
+                    accountToRemove = null
+                }) {
+                    Text(stringResource(R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { accountToRemove = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable
