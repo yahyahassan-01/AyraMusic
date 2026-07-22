@@ -53,6 +53,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -550,8 +551,10 @@ class MusicViewModel(
     fun playYtmTrack(
         song: me.ayra.music.ytm.YtmSong,
         queue: List<me.ayra.music.ytm.YtmSong> = listOf(song),
-    ) {
-        val player = controller ?: return
+    ): Boolean {
+        val context = getApplication<Application>()
+        if (!me.ayra.music.ytm.YtmFeature.isEnabled(context)) return false
+        val player = controller ?: return false
         val ytmTracks = queue.map { it.toLocalTrack() }
         val startIndex = queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
         player.setMediaItems(ytmTracks.map { it.toMediaItem() }, startIndex, 0L)
@@ -559,6 +562,7 @@ class MusicViewModel(
         player.play()
         _playerState.update { it.copy(queue = ytmTracks, currentTrack = ytmTracks.getOrNull(startIndex)) }
         publishPlayerState()
+        return true
     }
 
     fun togglePlayPause() {
@@ -2068,6 +2072,7 @@ fun MusicApp(
             pendingDeleteTracks = emptyList()
         }
     var pendingExportText by remember { mutableStateOf<String?>(null) }
+    var showYtmDisabledDialog by remember { mutableStateOf(false) }
     val importPlaylistLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let(viewModel::importPlaylist)
@@ -2206,7 +2211,11 @@ fun MusicApp(
                     preferences.saveLastTab(tabIndex)
                 },
                 youtubeMusicEnabled = youtubeMusicEnabled,
-                onYtmTrackClick = { song, queue -> viewModel.playYtmTrack(song, queue) },
+                onYtmTrackClick = { song, queue ->
+                    if (!viewModel.playYtmTrack(song, queue)) {
+                        showYtmDisabledDialog = true
+                    }
+                },
             )
 
             if (!hidePlayerSheet) {
@@ -2265,6 +2274,19 @@ fun MusicApp(
             dismissButton = {
                 TextButton(onClick = { showVgmStoragePermissionDialog = false }) {
                     Text(context.getString(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showYtmDisabledDialog) {
+        AlertDialog(
+            onDismissRequest = { showYtmDisabledDialog = false },
+            title = { Text(stringResource(R.string.youtube_music_disabled)) },
+            text = { Text(stringResource(R.string.youtube_music_disabled_message)) },
+            confirmButton = {
+                TextButton(onClick = { showYtmDisabledDialog = false }) {
+                    Text(context.getString(R.string.ok))
                 }
             },
         )

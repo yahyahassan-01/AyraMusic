@@ -62,4 +62,6 @@
     <string name="library_empty">No playlists found</string>
     <string name="liked_music">Liked Music</string>
     <string name="mixes">Mixes</string>
+    <string name="youtube_music_disabled">YouTube Music Disabled</string>
+    <string name="youtube_music_disabled_message">YouTube Music is not enabled. Please enable it in Settings to play online music.</string>
 </resources>
