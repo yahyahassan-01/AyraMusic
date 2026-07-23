@@ -2544,9 +2544,24 @@ fun YtmAlbumDetailScreen(
     val listState = rememberLazyListState()
     var detail by remember(browseId) { mutableStateOf<YtmAlbumDetail?>(null) }
     var error by remember(browseId) { mutableStateOf<String?>(null) }
+    val headerHazeState = rememberHazeState()
     val showPinnedTitle by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 180 }
     }
+    val headerHazeTarget by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = headerHazeTarget,
+        animationSpec = tween(220),
+        label = "ytm-album-header-haze",
+    )
 
     LaunchedEffect(browseId) {
         YtmRepository(context)
@@ -2564,7 +2579,7 @@ fun YtmAlbumDetailScreen(
     Box(modifier = modifier.fillMaxSize().background(background)) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(headerHazeState),
             contentPadding = PaddingValues(top = 72.dp, bottom = 116.dp),
         ) {
             when {
@@ -2627,11 +2642,8 @@ fun YtmAlbumDetailScreen(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(
-                        MaterialTheme.colorScheme.background.copy(
-                            alpha = if (fancyBackgroundEnabled) 0f else 1f,
-                        ),
-                    ).padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
+                    .hazeEffect(state = headerHazeState, style = navigationHazeStyle(headerHazeProgress))
+                    .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
@@ -2777,9 +2789,24 @@ fun YtmPlaylistDetailScreen(
     val listState = rememberLazyListState()
     var detail by remember(browseId) { mutableStateOf<YtmPlaylistDetail?>(null) }
     var error by remember(browseId) { mutableStateOf<String?>(null) }
+    val headerHazeState = rememberHazeState()
     val showPinnedTitle by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 180 }
     }
+    val headerHazeTarget by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = headerHazeTarget,
+        animationSpec = tween(220),
+        label = "ytm-playlist-header-haze",
+    )
 
     LaunchedEffect(browseId) {
         YtmRepository(context)
@@ -2797,7 +2824,7 @@ fun YtmPlaylistDetailScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(headerHazeState),
             contentPadding = PaddingValues(top = 72.dp, bottom = 116.dp),
         ) {
             when {
@@ -2915,7 +2942,7 @@ fun YtmPlaylistDetailScreen(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = if (fancyBackgroundEnabled) 0.0f else 1f)) // TODO: top bar bg enhance
+                    .hazeEffect(state = headerHazeState, style = navigationHazeStyle(headerHazeProgress))
                     .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

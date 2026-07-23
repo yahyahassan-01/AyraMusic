@@ -17,6 +17,7 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -150,6 +151,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
@@ -2490,11 +2495,26 @@ private fun PlaylistDetailScreen(
                 onReplacePlaylistTracks(editTracks)
             }
         }
+    val headerHazeState = rememberHazeState()
     val showPinnedTitle by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 180
         }
     }
+    val headerHazeTarget by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = headerHazeTarget,
+        animationSpec = tween(220),
+        label = "playlist-header-haze",
+    )
 
     Box(
         modifier =
@@ -2504,7 +2524,7 @@ private fun PlaylistDetailScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(headerHazeState),
             contentPadding = PaddingValues(top = 72.dp, bottom = if (editMode) 104.dp else MINI_PLAYER_RESERVED_BOTTOM),
         ) {
             if (!editMode) {
@@ -2648,7 +2668,7 @@ private fun PlaylistDetailScreen(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(appBackgroundContainerColor())
+                    .hazeEffect(state = headerHazeState, style = navigationHazeStyle(headerHazeProgress))
                     .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -3692,6 +3712,7 @@ private fun AlbumDetailScreen(
     val totalDurationMs = albumTracks.sumOf { it.durationMs.coerceAtLeast(0L) }
     val albumTrackGroups = remember(albumTracks, subParentSort) { albumTracks.groupForAlbumDetail(subParentSort) }
     val listState = rememberLazyListState()
+    val headerHazeState = rememberHazeState()
     val collapseProgress by remember {
         derivedStateOf {
             if (listState.firstVisibleItemIndex > 0) {
@@ -3701,6 +3722,11 @@ private fun AlbumDetailScreen(
             }
         }
     }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = collapseProgress,
+        animationSpec = tween(220),
+        label = "album-header-haze",
+    )
     LaunchedEffect(listState) {
         var wasScrolling = false
         var previousScrollY = listState.albumDetailScrollY()
@@ -3751,7 +3777,7 @@ private fun AlbumDetailScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(headerHazeState),
             contentPadding = PaddingValues(top = 72.dp, bottom = 116.dp),
         ) {
             item {
@@ -3863,10 +3889,20 @@ private fun AlbumDetailScreen(
             onToggleFavorite = onToggleFavorite,
             onSearch = onSearch,
             onSettings = onSettings,
+            hazeState = headerHazeState,
+            hazeProgress = headerHazeProgress,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
 }
+
+@Composable
+private fun navigationHazeStyle(progress: Float = 1f): HazeStyle =
+    HazeStyle(
+        backgroundColor = MaterialTheme.colorScheme.surface.copy(alpha = progress),
+        blurRadius = 24.dp * progress,
+        tint = HazeTint(MaterialTheme.colorScheme.surface.copy(alpha = 0.42f * progress)),
+    )
 
 @Composable
 private fun AlbumTopBar(
@@ -3877,13 +3913,15 @@ private fun AlbumTopBar(
     onToggleFavorite: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
+    hazeState: HazeState = rememberHazeState(),
+    hazeProgress: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(appBackgroundContainerColor())
+                .hazeEffect(state = hazeState, style = navigationHazeStyle(hazeProgress))
                 .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -4912,12 +4950,27 @@ private fun FolderDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    val headerHazeState = rememberHazeState()
+    val headerHazeTarget by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = headerHazeTarget,
+        animationSpec = tween(220),
+        label = "folder-header-haze",
+    )
     Column(modifier = modifier) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .background(appBackgroundContainerColor())
+                    .hazeEffect(state = headerHazeState, style = navigationHazeStyle(headerHazeProgress))
                     .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
