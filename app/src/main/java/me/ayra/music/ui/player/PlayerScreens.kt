@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -130,6 +131,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -652,6 +655,28 @@ private fun PlayerSurface(
         onDispose { preferences.unregisterSettingsListener(listener) }
     }
 
+    // Measured position/size of the Cover slot reserved by the Body, expressed relative to
+    // this Surface's root Box. Replaces the old hardcoded offset formula so the anchored
+    // cover animation lines up correctly regardless of header height, font scale, or screen size.
+    val density = LocalDensity.current
+    var surfaceRootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var expandedCoverTopPx by remember { mutableFloatStateOf(0f) }
+    var expandedCoverStartPx by remember { mutableFloatStateOf(0f) }
+    var expandedCoverSizePx by remember { mutableFloatStateOf(0f) }
+    val onCoverSlotChanged: (LayoutCoordinates) -> Unit = { coverCoordinates ->
+        surfaceRootCoordinates?.let { root ->
+            val relativePosition = root.localPositionOf(coverCoordinates, Offset.Zero)
+            expandedCoverTopPx = relativePosition.y
+            expandedCoverStartPx = relativePosition.x
+            expandedCoverSizePx = coverCoordinates.size.width.toFloat()
+        }
+    }
+    val hasMeasuredCoverSlot = expandedCoverSizePx > 0f
+    val expandedCoverTop = with(density) { expandedCoverTopPx.toDp() }
+    val expandedCoverStart = with(density) { expandedCoverStartPx.toDp() }
+    val expandedCoverSize =
+        if (hasMeasuredCoverSlot) with(density) { expandedCoverSizePx.toDp() } else maxCoverSize
+
     Surface(
         modifier = modifier,
         shape = shape,
@@ -659,7 +684,12 @@ private fun PlayerSurface(
         contentColor = contentColor,
         tonalElevation = 4.dp,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { surfaceRootCoordinates = it },
+        ) {
             if (fancyPlayerEnabled && artwork != null) {
                 FancyPlayerBackground(
                     artwork = artwork,
@@ -677,7 +707,6 @@ private fun PlayerSurface(
                     alpha = expandedVisible,
                     enabled = expandedInteractive,
                     progress = progress,
-                    maxCoverSize = maxCoverSize,
                     onMinimize = onMinimize,
                     onSettings = onSettings,
                     onAddTo = onAddTo,
@@ -700,6 +729,7 @@ private fun PlayerSurface(
                     onNext = onNext,
                     onRepeat = onRepeat,
                     seekAccent = animatedMiniAccent.primary,
+                    onCoverSlotChanged = onCoverSlotChanged,
                     modifier = Modifier.fillMaxSize(),
                 )
                 CollapsedPlayerContent(
@@ -736,7 +766,6 @@ private fun PlayerSurface(
                     alpha = expandedVisible,
                     enabled = expandedInteractive,
                     progress = progress,
-                    maxCoverSize = maxCoverSize,
                     onMinimize = onMinimize,
                     onSettings = onSettings,
                     onAddTo = onAddTo,
@@ -759,6 +788,7 @@ private fun PlayerSurface(
                     onNext = onNext,
                     onRepeat = onRepeat,
                     seekAccent = animatedMiniAccent.primary,
+                    onCoverSlotChanged = onCoverSlotChanged,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -768,7 +798,9 @@ private fun PlayerSurface(
                 progress = progress,
                 visible = upperContent == PlayerUpperContent.Cover,
                 miniPlayerHeight = miniPlayerHeight,
-                maxCoverSize = maxCoverSize,
+                expandedTop = expandedCoverTop,
+                expandedStart = expandedCoverStart,
+                expandedSize = expandedCoverSize,
                 onExpand = onExpand,
                 onLyrics = onLyrics,
                 modifier = Modifier.align(Alignment.TopStart),
@@ -889,24 +921,27 @@ private fun CollapsedPlayerContent(
     }
 }
 
+private val MiniCoverSize = 46.dp
+
 @Composable
 private fun AnchoredCoverArt(
     artwork: Uri?,
     progress: Float,
     visible: Boolean,
     miniPlayerHeight: Dp,
-    maxCoverSize: Dp,
+    expandedTop: Dp,
+    expandedStart: Dp,
+    expandedSize: Dp,
     onExpand: () -> Unit,
     onLyrics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
 
-    val size = lerp(46.dp, maxCoverSize, progress)
+    val size = lerp(MiniCoverSize, expandedSize, progress)
     val radius = lerp(14.dp, 34.dp, progress)
-    val startX = lerp(12.dp, 24.dp, progress)
-    val miniTop = (miniPlayerHeight - 46.dp) / 2
-    val expandedTop = 24.dp + 18.dp + 48.dp + 28.dp
+    val startX = lerp(12.dp, expandedStart, progress)
+    val miniTop = (miniPlayerHeight - MiniCoverSize) / 2
     val top = lerp(miniTop, expandedTop, progress)
     val anchoredToFullscreen = progress >= 0.999f
     val contentScale = if (anchoredToFullscreen) ContentScale.Fit else ContentScale.Crop
@@ -941,7 +976,6 @@ private fun ExpandedPlayerContent(
     alpha: Float,
     enabled: Boolean,
     progress: Float,
-    maxCoverSize: Dp,
     onMinimize: () -> Unit,
     onSettings: () -> Unit,
     onAddTo: (Track) -> Unit,
@@ -964,6 +998,7 @@ private fun ExpandedPlayerContent(
     onNext: () -> Unit,
     onRepeat: () -> Unit,
     seekAccent: Color,
+    onCoverSlotChanged: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = playerState.currentTrack
@@ -1104,222 +1139,156 @@ private fun ExpandedPlayerContent(
         )
     }
 
+    // PlayerSurface layout: five independently sized, non-overlapping regions stacked in a
+    // Column. Only Body is flexible (weight = 1f); Header/Metadata/Seekbar/Controls each take
+    // their natural (wrap) height, so the whole thing adapts to any screen size, aspect ratio,
+    // or system font scale instead of assuming fixed dp values.
     Column(
         modifier =
             modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = PlayerContentHorizontalPadding)
                 .alpha(alpha),
     ) {
-        AnimatedContent(
-            targetState = upperContent,
-            transitionSpec = {
-                fadeIn(spring(stiffness = Spring.StiffnessLow)) togetherWith fadeOut() using SizeTransform(clip = false)
-            },
-            label = "player-upper-content",
+        AnimatedVisibility(visible = upperContent == PlayerUpperContent.Cover) {
+            PlayerHeader(
+                enabled = enabled,
+                onMinimize = onMinimize,
+                downloadSlot = {
+                    if (ytmVideoId != null) {
+                        Box(contentAlignment = Alignment.Center) {
+                            IconButton(
+                                onClick = {
+                                    if (downloadProgress?.state == YtmDownloadProgress.State.Running) {
+                                        showDownloadProgress = true
+                                    } else if (isDownloaded) {
+                                        showDownloadProgress = true
+                                    } else {
+                                        confirmDownload = true
+                                    }
+                                },
+                                enabled = enabled,
+                            ) {
+                                Icon(
+                                    if (isDownloaded) Icons.Default.CheckCircle else Icons.Default.Download,
+                                    contentDescription =
+                                        if (isDownloaded) {
+                                            stringResource(R.string.download_complete)
+                                        } else {
+                                            stringResource(R.string.download)
+                                        },
+                                )
+                            }
+                            if (downloadProgress?.state == YtmDownloadProgress.State.Running) {
+                                CircularProgressIndicator(
+                                    progress = { downloadProgress?.progress?.coerceIn(0f, 1f) ?: 0f },
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                            }
+                        }
+                    }
+                },
+                menuSlot = {
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            enabled = enabled,
+                        ) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu)) }
+                        BouncyDropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.delete)) },
+                                enabled = track != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    confirmDelete = true
+                                },
+                            )
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.share)) },
+                                enabled = track != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    track?.let(onShareTrack)
+                                },
+                            )
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.album)) },
+                                enabled = track != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    track?.let(onAlbum)
+                                },
+                            )
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.artist)) },
+                                enabled = track != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    track?.let(onArtist)
+                                },
+                            )
+                            if (isVgmstreamTrack) {
+                                BouncyDropdownMenuItem(
+                                    text = { Text(stringResource(R.string.channel_output)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        channelDialog = true
+                                    },
+                                )
+                            }
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.settings)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSettings()
+                                },
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        PlayerBody(
+            upperContent = upperContent,
+            playerState = playerState,
+            enabled = enabled,
+            accent = seekAccent,
+            onSeek = onSeek,
+            onExitUpperContent = onExitUpperContent,
+            onQueueTrackClick = onQueueTrackClick,
+            onAddTracksToCurrentQueueRoute = onAddTracksToCurrentQueueRoute,
+            onReplaceCurrentQueue = onReplaceCurrentQueue,
+            onCoverSlotChanged = onCoverSlotChanged,
             modifier =
                 Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-        ) { content ->
-            when (content) {
-                PlayerUpperContent.Lyrics -> {
-                    LyricsContent(
-                        playerState = playerState,
-                        enabled = enabled,
-                        accent = seekAccent,
-                        onSeek = onSeek,
-                        onExit = onExitUpperContent,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+        )
 
-                PlayerUpperContent.Playlist -> {
-                    PlaylistContent(
-                        playerState = playerState,
-                        enabled = enabled,
-                        onExit = onExitUpperContent,
-                        onQueueTrackClick = onQueueTrackClick,
-                        onAddTracksToCurrentQueueRoute = onAddTracksToCurrentQueueRoute,
-                        onReplaceCurrentQueue = onReplaceCurrentQueue,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-
-                PlayerUpperContent.Cover -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 18.dp, bottom = 28.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(onClick = onMinimize, enabled = enabled) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", modifier = Modifier.size(34.dp))
-                            }
-                            Spacer(Modifier.weight(1f))
-                            if (ytmVideoId != null) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    IconButton(
-                                        onClick = {
-                                            if (downloadProgress?.state == YtmDownloadProgress.State.Running) {
-                                                showDownloadProgress = true
-                                            } else if (isDownloaded) {
-                                                showDownloadProgress = true
-                                            } else {
-                                                confirmDownload = true
-                                            }
-                                        },
-                                        enabled = enabled,
-                                    ) {
-                                        Icon(
-                                            if (isDownloaded) Icons.Default.CheckCircle else Icons.Default.Download,
-                                            contentDescription =
-                                                if (isDownloaded) {
-                                                    stringResource(R.string.download_complete)
-                                                } else {
-                                                    stringResource(R.string.download)
-                                                },
-                                        )
-                                    }
-                                    if (downloadProgress?.state == YtmDownloadProgress.State.Running) {
-                                        CircularProgressIndicator(
-                                            progress = { downloadProgress?.progress?.coerceIn(0f, 1f) ?: 0f },
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(36.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Box {
-                                IconButton(
-                                    onClick = { menuExpanded = true },
-                                    enabled = enabled,
-                                ) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu)) }
-                                BouncyDropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false },
-                                ) {
-                                    BouncyDropdownMenuItem(
-                                        text = { Text(stringResource(R.string.delete)) },
-                                        enabled = track != null,
-                                        onClick = {
-                                            menuExpanded = false
-                                            confirmDelete = true
-                                        },
-                                    )
-                                    BouncyDropdownMenuItem(
-                                        text = { Text(stringResource(R.string.share)) },
-                                        enabled = track != null,
-                                        onClick = {
-                                            menuExpanded = false
-                                            track?.let(onShareTrack)
-                                        },
-                                    )
-                                    BouncyDropdownMenuItem(
-                                        text = { Text(stringResource(R.string.album)) },
-                                        enabled = track != null,
-                                        onClick = {
-                                            menuExpanded = false
-                                            track?.let(onAlbum)
-                                        },
-                                    )
-                                    BouncyDropdownMenuItem(
-                                        text = { Text(stringResource(R.string.artist)) },
-                                        enabled = track != null,
-                                        onClick = {
-                                            menuExpanded = false
-                                            track?.let(onArtist)
-                                        },
-                                    )
-                                    if (isVgmstreamTrack) {
-                                        BouncyDropdownMenuItem(
-                                            text = { Text(stringResource(R.string.channel_output)) },
-                                            onClick = {
-                                                menuExpanded = false
-                                                channelDialog = true
-                                            },
-                                        )
-                                    }
-                                    BouncyDropdownMenuItem(
-                                        text = { Text(stringResource(R.string.settings)) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onSettings()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(maxCoverSize),
-                            contentAlignment = Alignment.TopCenter,
-                        ) {}
-                        Column(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                track?.title ?: "No track selected",
-                                modifier = Modifier.basicMarquee(),
-                                fontSize = 24.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                track?.artist ?: "Choose music to play",
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            track?.audioInfo?.formatAudioInfo()?.let { info ->
-                                Text(
-                                    info,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 24.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            IconButton(onClick = onPlaylist, enabled = enabled && playerState.queue.isNotEmpty()) {
-                                Icon(Icons.Default.QueueMusic, contentDescription = "Queue", modifier = Modifier.size(32.dp))
-                            }
-                            IconButton(onClick = onToggleFavorite, enabled = enabled && track != null) {
-                                Icon(
-                                    if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = "Favorite",
-                                    modifier = Modifier.size(34.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { track?.let(onAddTo) },
-                                enabled = enabled && track != null,
-                            ) { Icon(Icons.Default.Add, contentDescription = "Add to", modifier = Modifier.size(36.dp)) }
-                        }
-                    }
-                }
+        AnimatedVisibility(visible = upperContent == PlayerUpperContent.Cover) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                PlayerMetadata(track = track, modifier = Modifier.fillMaxWidth())
+                PlayerCoverActions(
+                    enabled = enabled,
+                    hasTrack = track != null,
+                    hasQueue = playerState.queue.isNotEmpty(),
+                    isFavorite = isFavorite,
+                    onQueueClick = onPlaylist,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddTo = { track?.let(onAddTo) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
+
         SeekBar(
             positionMs = playerState.positionMs,
             bufferedPositionMs = playerState.bufferedPositionMs,
@@ -1344,6 +1313,180 @@ private fun ExpandedPlayerContent(
             onNext = onNext,
             onRepeat = onRepeat,
         )
+    }
+}
+
+/** Shared horizontal inset for the fullscreen player's Header/Body/Metadata regions. */
+private val PlayerContentHorizontalPadding = 24.dp
+
+/** Header area: minimize button plus contextual download/menu actions. Wrap height. */
+@Composable
+private fun PlayerHeader(
+    enabled: Boolean,
+    onMinimize: () -> Unit,
+    downloadSlot: @Composable () -> Unit,
+    menuSlot: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(top = 18.dp, bottom = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onMinimize, enabled = enabled) {
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", modifier = Modifier.size(34.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        downloadSlot()
+        menuSlot()
+    }
+}
+
+/**
+ * Body area: the only flexible region (weight = 1f from the caller), swapping between Cover,
+ * Lyrics, and Playlist. In Cover mode it just reserves a square slot sized from the *actual*
+ * available constraints (adaptive to whatever space Header/Metadata/Seekbar/Controls leave
+ * behind) and reports that slot's real position/size up so the anchored cover animation can use
+ * it — no fixed dp values, no manual offset math.
+ */
+@OptIn(ExperimentalAnimationApi::class)
+@Composable
+private fun PlayerBody(
+    upperContent: PlayerUpperContent,
+    playerState: PlayerState,
+    enabled: Boolean,
+    accent: Color,
+    onSeek: (Long) -> Unit,
+    onExitUpperContent: () -> Unit,
+    onQueueTrackClick: (Track) -> Unit,
+    onAddTracksToCurrentQueueRoute: () -> Unit,
+    onReplaceCurrentQueue: (List<Track>) -> Unit,
+    onCoverSlotChanged: (LayoutCoordinates) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = upperContent,
+        transitionSpec = {
+            fadeIn(spring(stiffness = Spring.StiffnessLow)) togetherWith fadeOut() using SizeTransform(clip = false)
+        },
+        label = "player-body",
+        modifier = modifier,
+    ) { content ->
+        when (content) {
+            PlayerUpperContent.Lyrics -> {
+                LyricsContent(
+                    playerState = playerState,
+                    enabled = enabled,
+                    accent = accent,
+                    onSeek = onSeek,
+                    onExit = onExitUpperContent,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            PlayerUpperContent.Playlist -> {
+                PlaylistContent(
+                    playerState = playerState,
+                    enabled = enabled,
+                    onExit = onExitUpperContent,
+                    onQueueTrackClick = onQueueTrackClick,
+                    onAddTracksToCurrentQueueRoute = onAddTracksToCurrentQueueRoute,
+                    onReplaceCurrentQueue = onReplaceCurrentQueue,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            PlayerUpperContent.Cover -> {
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // As large as possible while fitting the space actually left over by the
+                    // sibling regions, on this exact device/orientation/font-scale.
+                    val coverSlotSize = minOf(maxWidth, maxHeight)
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(coverSlotSize)
+                                .onGloballyPositioned(onCoverSlotChanged),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Metadata area: title / artist / audio info. Wrap height, only meaningful in Cover mode. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlayerMetadata(
+    track: Track?,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(top = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            track?.title ?: "No track selected",
+            modifier = Modifier.basicMarquee(),
+            fontSize = 24.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            track?.artist ?: "Choose music to play",
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        track?.audioInfo?.formatAudioInfo()?.let { info ->
+            Text(
+                info,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+/** Queue / favorite / add-to row shown alongside Metadata in Cover mode. */
+@Composable
+private fun PlayerCoverActions(
+    enabled: Boolean,
+    hasTrack: Boolean,
+    hasQueue: Boolean,
+    isFavorite: Boolean,
+    onQueueClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddTo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .padding(top = 12.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        IconButton(onClick = onQueueClick, enabled = enabled && hasQueue) {
+            Icon(Icons.Default.QueueMusic, contentDescription = "Queue", modifier = Modifier.size(32.dp))
+        }
+        IconButton(onClick = onToggleFavorite, enabled = enabled && hasTrack) {
+            Icon(
+                if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Favorite",
+                modifier = Modifier.size(34.dp),
+            )
+        }
+        IconButton(onClick = onAddTo, enabled = enabled && hasTrack) {
+            Icon(Icons.Default.Add, contentDescription = "Add to", modifier = Modifier.size(36.dp))
+        }
     }
 }
 
