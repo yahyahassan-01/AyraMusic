@@ -110,6 +110,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -211,6 +212,31 @@ private data class MiniPlayerAccent(
     val fullscreen: Color,
     val onFullscreen: Color,
 )
+
+/**
+ * Animation-related state for the player sheet.
+ * Separated from UI state to reduce recomposition scope.
+ */
+@Stable
+private class PlayerAnimationState {
+    var upperContent by mutableStateOf(PlayerUpperContent.Cover)
+    var expandedCoverTopPx by mutableFloatStateOf(0f)
+    var expandedCoverStartPx by mutableFloatStateOf(0f)
+    var expandedCoverSizePx by mutableFloatStateOf(0f)
+    var coverAnchorReady by mutableStateOf(false)
+}
+
+/**
+ * UI state for the player surface.
+ * Separated from animation state to reduce recomposition scope.
+ */
+@Stable
+private class PlayerUiState {
+    var disableAlbumDynamicColor by mutableStateOf(false)
+    var fancyPlayerEnabled by mutableStateOf(false)
+    var artworkSeedColor by mutableStateOf<Int?>(null)
+    var surfaceRootCoordinates by mutableStateOf<LayoutCoordinates?>(null)
+}
 
 private data class ChannelOutputOption(
     val value: String,
@@ -349,7 +375,7 @@ fun PlayerSheet(
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val miniPlayerHeight = 68.dp
-    var upperContent by rememberSaveable { mutableStateOf(PlayerUpperContent.Cover) }
+    val animState = remember { PlayerAnimationState() }
     val draggableState =
         remember {
             AnchoredDraggableState<PlayerSheetAnchor>(
@@ -364,9 +390,11 @@ fun PlayerSheet(
                 (maxHeight - miniPlayerHeight - collapsedBottomPadding).toPx().coerceAtLeast(0f)
             }
         val miniHorizontalPadding = if (floatingMiniPlayer) 10.dp else 0.dp
-        val maxCoverSize = (maxWidth - 48.dp).coerceAtMost(maxHeight * 0.45f)
+        val maxCoverSize = (maxWidth - 48.dp).coerceAtMost(maxHeight * 0.35f)
 
-        SideEffect {
+        // Update anchors whenever the collapsed offset changes (e.g., after initial layout).
+        // Using LaunchedEffect ensures the anchors are set before any animation starts.
+        LaunchedEffect(collapsedOffsetPx) {
             draggableState.updateAnchors(
                 DraggableAnchors {
                     PlayerSheetAnchor.Expanded at 0f
@@ -377,7 +405,7 @@ fun PlayerSheet(
 
         LaunchedEffect(expandRequest, collapsedOffsetPx) {
             if (expandRequest > 0) {
-                upperContent = PlayerUpperContent.Cover
+                animState.upperContent = PlayerUpperContent.Cover
                 draggableState.animateTo(PlayerSheetAnchor.Expanded)
                 onExpandRequestConsumed()
             }
@@ -385,16 +413,16 @@ fun PlayerSheet(
 
         LaunchedEffect(playlistExpandRequest, collapsedOffsetPx) {
             if (playlistExpandRequest > 0) {
-                upperContent = PlayerUpperContent.Playlist
+                animState.upperContent = PlayerUpperContent.Playlist
                 draggableState.animateTo(PlayerSheetAnchor.Expanded)
                 onPlaylistExpandRequestConsumed()
             }
         }
 
         PredictiveBackHandler(enabled = draggableState.currentValue == PlayerSheetAnchor.Expanded) { backProgress ->
-            if (upperContent != PlayerUpperContent.Cover) {
+            if (animState.upperContent != PlayerUpperContent.Cover) {
                 backProgress.collect { }
-                upperContent = PlayerUpperContent.Cover
+                animState.upperContent = PlayerUpperContent.Cover
             } else {
                 try {
                     backProgress.collect { event ->
@@ -422,33 +450,33 @@ fun PlayerSheet(
             sheetState = sheetState,
             playerState = playerState,
             isFavorite = isFavorite,
-            upperContent = upperContent,
+            animState = animState,
             miniPlayerHeight = miniPlayerHeight,
             maxCoverSize = maxCoverSize,
             onExpand = { coroutineScope.launch { draggableState.animateTo(PlayerSheetAnchor.Expanded) } },
             onMinimize = {
-                if (upperContent != PlayerUpperContent.Cover) {
-                    upperContent = PlayerUpperContent.Cover
+                if (animState.upperContent != PlayerUpperContent.Cover) {
+                    animState.upperContent = PlayerUpperContent.Cover
                 } else {
                     coroutineScope.launch { draggableState.animateTo(PlayerSheetAnchor.Collapsed) }
                 }
             },
             onExpandPlaylist = {
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Playlist
+                    animState.upperContent = PlayerUpperContent.Playlist
                     draggableState.animateTo(PlayerSheetAnchor.Expanded)
                 }
             },
             onSettings = {
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onSettings()
                 }
             },
             onAddTo = { track ->
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onAddTo(track)
                 }
@@ -457,36 +485,36 @@ fun PlayerSheet(
             onShareTrack = onShareTrack,
             onAlbum = { track ->
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onAlbum(track)
                 }
             },
             onArtist = { track ->
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onArtist(track)
                 }
             },
             onChannelOutput = { track ->
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onChannelOutput(track)
                 }
             },
             onAddTracksToCurrentQueueRoute = {
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onAddTracksToCurrentQueueRoute()
                 }
             },
             onReplaceCurrentQueue = onReplaceCurrentQueue,
             onToggleFavorite = onToggleFavorite,
-            onLyrics = { upperContent = PlayerUpperContent.Lyrics },
-            onExitUpperContent = { upperContent = PlayerUpperContent.Cover },
+            onLyrics = { animState.upperContent = PlayerUpperContent.Lyrics },
+            onExitUpperContent = { animState.upperContent = PlayerUpperContent.Cover },
             onSeek = onSeek,
             onShuffle = onShuffle,
             onQueueTrackClick = onQueueTrackClick,
@@ -503,7 +531,7 @@ fun PlayerSheet(
                     .anchoredDraggable(
                         state = draggableState,
                         orientation = Orientation.Vertical,
-                        enabled = upperContent == PlayerUpperContent.Cover,
+                        enabled = animState.upperContent == PlayerUpperContent.Cover,
                         flingBehavior =
                             AnchoredDraggableDefaults.flingBehavior(
                                 state = draggableState,
@@ -537,7 +565,7 @@ private fun PlayerSurface(
     sheetState: PlayerSheetState,
     playerState: PlayerState,
     isFavorite: Boolean,
-    upperContent: PlayerUpperContent,
+    animState: PlayerAnimationState,
     miniPlayerHeight: Dp,
     maxCoverSize: Dp,
     onExpand: () -> Unit,
@@ -567,8 +595,20 @@ private fun PlayerSurface(
 ) {
     val context = LocalContext.current
     val preferences = remember(context) { MusicPreferences(context) }
-    var disableAlbumDynamicColor by remember { mutableStateOf(preferences.loadDisableAlbumDynamicColor()) }
-    var fancyPlayerEnabled by remember { mutableStateOf(preferences.loadFancyPlayerEnabled()) }
+    val uiState = remember { PlayerUiState() }
+    LaunchedEffect(Unit) {
+        uiState.disableAlbumDynamicColor = preferences.loadDisableAlbumDynamicColor()
+        uiState.fancyPlayerEnabled = preferences.loadFancyPlayerEnabled()
+    }
+    DisposableEffect(preferences) {
+        val listener =
+            SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                uiState.disableAlbumDynamicColor = preferences.loadDisableAlbumDynamicColor()
+                uiState.fancyPlayerEnabled = preferences.loadFancyPlayerEnabled()
+            }
+        preferences.registerSettingsListener(listener)
+        onDispose { preferences.unregisterSettingsListener(listener) }
+    }
     val darkTheme = isSystemInDarkTheme()
     val progress = sheetState.progress
     val collapsedVisible = 1f - progress
@@ -577,7 +617,6 @@ private fun PlayerSurface(
     val expandedInteractive = expandedVisible >= 0.5f
     val track = playerState.currentTrack
     val artwork = track?.albumArtUri
-    var artworkSeedColor by remember { mutableStateOf<Int?>(null) }
     val defaultMiniAccent =
         MiniPlayerAccent(
             primary = MaterialTheme.colorScheme.primary,
@@ -587,7 +626,7 @@ private fun PlayerSurface(
             onFullscreen = MaterialTheme.colorScheme.onSurface,
         )
     val miniAccent =
-        artworkSeedColor?.takeUnless { disableAlbumDynamicColor }?.let { seed ->
+        uiState.artworkSeedColor?.takeUnless { uiState.disableAlbumDynamicColor }?.let { seed ->
             miniPlayerAccentFromSeed(seed, darkTheme)
         } ?: defaultMiniAccent
     val animatedMiniContainer by animateColorAsState(
@@ -636,46 +675,30 @@ private fun PlayerSurface(
             onFullscreen = animatedOnFullscreen,
         )
 
-    LaunchedEffect(track?.id, artwork, track?.uri, disableAlbumDynamicColor) {
-        artworkSeedColor =
-            if (disableAlbumDynamicColor) {
+    LaunchedEffect(track?.id, artwork, track?.uri, uiState.disableAlbumDynamicColor) {
+        uiState.artworkSeedColor =
+            if (uiState.disableAlbumDynamicColor) {
                 null
             } else {
                 track?.let { loadTrackSeedColor(context, it.albumArtUri, it.uri) }
             }
     }
 
-    DisposableEffect(preferences) {
-        val listener =
-            SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-                disableAlbumDynamicColor = preferences.loadDisableAlbumDynamicColor()
-                fancyPlayerEnabled = preferences.loadFancyPlayerEnabled()
-            }
-        preferences.registerSettingsListener(listener)
-        onDispose { preferences.unregisterSettingsListener(listener) }
-    }
-
-    // Measured position/size of the Cover slot reserved by the Body, expressed relative to
-    // this Surface's root Box. Replaces the old hardcoded offset formula so the anchored
-    // cover animation lines up correctly regardless of header height, font scale, or screen size.
     val density = LocalDensity.current
-    var surfaceRootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var expandedCoverTopPx by remember { mutableFloatStateOf(0f) }
-    var expandedCoverStartPx by remember { mutableFloatStateOf(0f) }
-    var expandedCoverSizePx by remember { mutableFloatStateOf(0f) }
     val onCoverSlotChanged: (LayoutCoordinates) -> Unit = { coverCoordinates ->
-        surfaceRootCoordinates?.let { root ->
+        uiState.surfaceRootCoordinates?.let { root ->
             val relativePosition = root.localPositionOf(coverCoordinates, Offset.Zero)
-            expandedCoverTopPx = relativePosition.y
-            expandedCoverStartPx = relativePosition.x
-            expandedCoverSizePx = coverCoordinates.size.width.toFloat()
+            animState.expandedCoverTopPx = relativePosition.y
+            animState.expandedCoverStartPx = relativePosition.x
+            animState.expandedCoverSizePx = coverCoordinates.size.width.toFloat()
+            animState.coverAnchorReady = true
         }
     }
-    val hasMeasuredCoverSlot = expandedCoverSizePx > 0f
-    val expandedCoverTop = with(density) { expandedCoverTopPx.toDp() }
-    val expandedCoverStart = with(density) { expandedCoverStartPx.toDp() }
+    val hasMeasuredCoverSlot = animState.expandedCoverSizePx > 0f
+    val expandedCoverTop = with(density) { animState.expandedCoverTopPx.toDp() }
+    val expandedCoverStart = with(density) { animState.expandedCoverStartPx.toDp() }
     val expandedCoverSize =
-        if (hasMeasuredCoverSlot) with(density) { expandedCoverSizePx.toDp() } else maxCoverSize
+        if (hasMeasuredCoverSlot) with(density) { animState.expandedCoverSizePx.toDp() } else maxCoverSize
 
     Surface(
         modifier = modifier,
@@ -688,9 +711,9 @@ private fun PlayerSurface(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .onGloballyPositioned { surfaceRootCoordinates = it },
+                    .onGloballyPositioned { uiState.surfaceRootCoordinates = it },
         ) {
-            if (fancyPlayerEnabled && artwork != null) {
+            if (uiState.fancyPlayerEnabled && artwork != null) {
                 FancyPlayerBackground(
                     artwork = artwork,
                     tint = animatedFullscreen,
@@ -701,9 +724,10 @@ private fun PlayerSurface(
 
             if (progress < 0.5f) {
                 ExpandedPlayerContent(
+                    maxCoverSize = maxCoverSize,
                     playerState = playerState,
                     isFavorite = isFavorite,
-                    upperContent = upperContent,
+                    upperContent = animState.upperContent,
                     alpha = expandedVisible,
                     enabled = expandedInteractive,
                     progress = progress,
@@ -760,9 +784,10 @@ private fun PlayerSurface(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
                 ExpandedPlayerContent(
+                    maxCoverSize = maxCoverSize,
                     playerState = playerState,
                     isFavorite = isFavorite,
-                    upperContent = upperContent,
+                    upperContent = animState.upperContent,
                     alpha = expandedVisible,
                     enabled = expandedInteractive,
                     progress = progress,
@@ -796,7 +821,8 @@ private fun PlayerSurface(
             AnchoredCoverArt(
                 artwork = playerState.currentTrack?.albumArtUri,
                 progress = progress,
-                visible = upperContent == PlayerUpperContent.Cover,
+                coverAnchorReady = animState.coverAnchorReady,
+                visible = animState.upperContent == PlayerUpperContent.Cover,
                 miniPlayerHeight = miniPlayerHeight,
                 expandedTop = expandedCoverTop,
                 expandedStart = expandedCoverStart,
@@ -927,6 +953,7 @@ private val MiniCoverSize = 46.dp
 private fun AnchoredCoverArt(
     artwork: Uri?,
     progress: Float,
+    coverAnchorReady: Boolean,
     visible: Boolean,
     miniPlayerHeight: Dp,
     expandedTop: Dp,
@@ -937,6 +964,7 @@ private fun AnchoredCoverArt(
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
+    if (!coverAnchorReady) return
 
     val size = lerp(MiniCoverSize, expandedSize, progress)
     val radius = lerp(14.dp, 34.dp, progress)
@@ -970,6 +998,7 @@ private fun AnchoredCoverArt(
 @OptIn(ExperimentalAnimationApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ExpandedPlayerContent(
+    maxCoverSize: Dp,
     playerState: PlayerState,
     isFavorite: Boolean,
     upperContent: PlayerUpperContent,
@@ -1257,6 +1286,7 @@ private fun ExpandedPlayerContent(
         }
 
         PlayerBody(
+            maxCoverSize = maxCoverSize,
             upperContent = upperContent,
             playerState = playerState,
             enabled = enabled,
@@ -1345,15 +1375,16 @@ private fun PlayerHeader(
 }
 
 /**
- * Body area: the only flexible region (weight = 1f from the caller), swapping between Cover,
- * Lyrics, and Playlist. In Cover mode it just reserves a square slot sized from the *actual*
- * available constraints (adaptive to whatever space Header/Metadata/Seekbar/Controls leave
- * behind) and reports that slot's real position/size up so the anchored cover animation can use
- * it — no fixed dp values, no manual offset math.
+ * Body area: the only flexible region (weight = 1f from the caller), showing Cover, Lyrics,
+ * or Playlist as an overlay. Uses AnimatedVisibility instead of AnimatedContent so the parent
+ * size never changes and transitions don't bounce.
+ *
+ * In Cover mode a square slot is reserved sized from the *actual* available constraints and its
+ * real position/size is reported up so the anchored cover animation can use it.
  */
-@OptIn(ExperimentalAnimationApi::class)
 @Composable
 private fun PlayerBody(
+    maxCoverSize: Dp,
     upperContent: PlayerUpperContent,
     playerState: PlayerState,
     enabled: Boolean,
@@ -1366,54 +1397,52 @@ private fun PlayerBody(
     onCoverSlotChanged: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AnimatedContent(
-        targetState = upperContent,
-        transitionSpec = {
-            fadeIn(spring(stiffness = Spring.StiffnessLow)) togetherWith fadeOut() using SizeTransform(clip = false)
-        },
-        label = "player-body",
-        modifier = modifier,
-    ) { content ->
-        when (content) {
-            PlayerUpperContent.Lyrics -> {
-                LyricsContent(
-                    playerState = playerState,
-                    enabled = enabled,
-                    accent = accent,
-                    onSeek = onSeek,
-                    onExit = onExitUpperContent,
-                    modifier = Modifier.fillMaxSize(),
+    Box(modifier = modifier) {
+        // Cover — always present; reserved slot measures the target position for AnchoredCoverArt.
+        // Use alpha instead of AnimatedVisibility so the slot never loses layout during transitions.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .alpha(if (upperContent == PlayerUpperContent.Cover) 1f else 0f),
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val coverSlotSize = minOf(maxWidth, maxHeight)
+                Box(
+                    modifier =
+                        Modifier
+                            .size(maxCoverSize)
+                            .onGloballyPositioned(onCoverSlotChanged),
                 )
             }
+        }
 
-            PlayerUpperContent.Playlist -> {
-                PlaylistContent(
-                    playerState = playerState,
-                    enabled = enabled,
-                    onExit = onExitUpperContent,
-                    onQueueTrackClick = onQueueTrackClick,
-                    onAddTracksToCurrentQueueRoute = onAddTracksToCurrentQueueRoute,
-                    onReplaceCurrentQueue = onReplaceCurrentQueue,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        // Lyrics — overlay, only composed when visible
+        if (upperContent == PlayerUpperContent.Lyrics) {
+            LyricsContent(
+                playerState = playerState,
+                enabled = enabled,
+                accent = accent,
+                onSeek = onSeek,
+                onExit = onExitUpperContent,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
-            PlayerUpperContent.Cover -> {
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // As large as possible while fitting the space actually left over by the
-                    // sibling regions, on this exact device/orientation/font-scale.
-                    val coverSlotSize = minOf(maxWidth, maxHeight)
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(coverSlotSize)
-                                .onGloballyPositioned(onCoverSlotChanged),
-                    )
-                }
-            }
+        // Playlist — overlay, only composed when visible
+        if (upperContent == PlayerUpperContent.Playlist) {
+            PlaylistContent(
+                playerState = playerState,
+                enabled = enabled,
+                onExit = onExitUpperContent,
+                onQueueTrackClick = onQueueTrackClick,
+                onAddTracksToCurrentQueueRoute = onAddTracksToCurrentQueueRoute,
+                onReplaceCurrentQueue = onReplaceCurrentQueue,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
