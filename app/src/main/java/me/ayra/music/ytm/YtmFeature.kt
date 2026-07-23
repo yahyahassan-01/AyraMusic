@@ -3,7 +3,11 @@ package me.ayra.music.ytm
 import android.content.Context
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,6 +35,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -589,16 +597,7 @@ object YtmFeature {
             when {
                 isLoading -> {
                     item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 3.dp,
-                            )
-                        }
+                        SearchShimmer()
                     }
                 }
 
@@ -1116,14 +1115,7 @@ private fun YoutubeHomeScreen(
             when {
                 isLoading -> {
                     item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(12.dp))
-                            Text(ytmString("loading_home", "Loading home..."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        YouTubeHomeShimmer()
                     }
                 }
 
@@ -1919,16 +1911,7 @@ private fun YoutubeLibraryScreen(
                     // Loading indicator while fetching library
                     if (isLoadingLibrary) {
                         item {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(32.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    strokeWidth = 3.dp,
-                                )
-                            }
+                            LibraryShimmer()
                         }
                     }
 
@@ -2972,4 +2955,169 @@ private fun Context.ytmString(
 ): String {
     val id = resources.getIdentifier(name, "string", packageName)
     return if (id != 0) getString(id) else fallback
+}
+
+// Shimmer/Skeleton loading effect
+@Composable
+private fun rememberShimmerBrush(): Brush {
+    val shimmerColors = listOf(
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.2f),
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+    )
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1000f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+        ),
+        label = "shimmer-translate",
+    )
+    return Brush.linearGradient(
+        colors = shimmerColors,
+        start = Offset(translateAnim - 200f, translateAnim - 200f),
+        end = Offset(translateAnim, translateAnim),
+    )
+}
+
+@Composable
+private fun ShimmerBox(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 8.dp,
+) {
+    val brush = rememberShimmerBrush()
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(brush),
+    )
+}
+
+@Composable
+private fun ShimmerCard(
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.width(150.dp)) {
+        ShimmerBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+            cornerRadius = 14.dp,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ShimmerBox(
+            modifier = Modifier
+                .height(14.dp)
+                .fillMaxWidth(0.8f),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        ShimmerBox(
+            modifier = Modifier
+                .height(10.dp)
+                .fillMaxWidth(0.5f),
+        )
+    }
+}
+
+@Composable
+private fun ShimmerRow(
+    count: Int = 5,
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(count) {
+            ShimmerCard()
+        }
+    }
+}
+
+@Composable
+private fun YouTubeHomeShimmer() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        ShimmerBox(
+            modifier = Modifier
+                .height(28.dp)
+                .fillMaxWidth(0.4f),
+        )
+        ShimmerRow(count = 5)
+        ShimmerBox(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(0.3f),
+        )
+        ShimmerRow(count = 5)
+        ShimmerBox(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(0.25f),
+        )
+        ShimmerRow(count = 5)
+    }
+}
+
+@Composable
+private fun LibraryShimmer() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        ShimmerBox(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(0.3f),
+        )
+        ShimmerRow(count = 4)
+        ShimmerBox(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(0.25f),
+        )
+        ShimmerRow(count = 4)
+    }
+}
+
+@Composable
+private fun SearchShimmer() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        repeat(6) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ShimmerBox(
+                    modifier = Modifier.size(56.dp),
+                    cornerRadius = 8.dp,
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    ShimmerBox(
+                        modifier = Modifier
+                            .height(14.dp)
+                            .fillMaxWidth(0.7f),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ShimmerBox(
+                        modifier = Modifier
+                            .height(12.dp)
+                            .fillMaxWidth(0.5f),
+                    )
+                }
+            }
+        }
+    }
 }

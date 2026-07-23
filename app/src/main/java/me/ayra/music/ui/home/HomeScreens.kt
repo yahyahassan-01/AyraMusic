@@ -16,9 +16,14 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -147,6 +152,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -5397,6 +5405,184 @@ private fun LazyListState.centeredTabIndex(tabCount: Int): Int {
 }
 
 private fun albumSharedKey(albumId: Long): String = "album-art-$albumId"
+
+// Shimmer/Skeleton loading effect
+@Composable
+private fun rememberShimmerBrush(): Brush {
+    val shimmerColors = listOf(
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.2f),
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+    )
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1000f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+        ),
+        label = "shimmer-translate",
+    )
+    return Brush.linearGradient(
+        colors = shimmerColors,
+        start = Offset(translateAnim - 200f, translateAnim - 200f),
+        end = Offset(translateAnim, translateAnim),
+    )
+}
+
+@Composable
+private fun ShimmerBox(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 8.dp,
+) {
+    val brush = rememberShimmerBrush()
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(brush),
+    )
+}
+
+@Composable
+private fun ShimmerCard(
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.width(150.dp)) {
+        ShimmerBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+            cornerRadius = 14.dp,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ShimmerBox(
+            modifier = Modifier
+                .height(14.dp)
+                .fillMaxWidth(0.8f),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        ShimmerBox(
+            modifier = Modifier
+                .height(10.dp)
+                .fillMaxWidth(0.5f),
+        )
+    }
+}
+
+@Composable
+private fun ShimmerSongCard(
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier) {
+        ShimmerBox(
+            modifier = Modifier.size(56.dp),
+            cornerRadius = 8.dp,
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            ShimmerBox(
+                modifier = Modifier
+                    .height(14.dp)
+                    .fillMaxWidth(0.7f),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            ShimmerBox(
+                modifier = Modifier
+                    .height(12.dp)
+                    .fillMaxWidth(0.5f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShimmerRow(
+    count: Int = 5,
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(count) {
+            ShimmerCard()
+        }
+    }
+}
+
+@Composable
+private fun YouTubeHomeShimmer() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        // Header shimmer
+        ShimmerBox(
+            modifier = Modifier
+                .height(28.dp)
+                .fillMaxWidth(0.4f),
+        )
+        // Quick picks shimmer
+        ShimmerRow(count = 5)
+        // Section shimmer
+        ShimmerBox(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(0.3f),
+        )
+        ShimmerRow(count = 5)
+        // Another section
+        ShimmerBox(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(0.25f),
+        )
+        ShimmerRow(count = 5)
+    }
+}
+
+@Composable
+private fun LibraryShimmer() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        // Section shimmer
+        ShimmerBox(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(0.3f),
+        )
+        ShimmerRow(count = 4)
+        // Another section
+        ShimmerBox(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(0.25f),
+        )
+        ShimmerRow(count = 4)
+    }
+}
+
+@Composable
+private fun SearchShimmer() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        repeat(6) {
+            ShimmerSongCard()
+        }
+    }
+}
 
 @Composable
 private fun rememberSortPreferences(): MusicPreferences {
