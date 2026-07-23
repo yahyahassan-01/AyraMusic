@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -148,6 +149,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -453,7 +455,10 @@ fun MainScreen(
                             onDeletePlaylists = onDeletePlaylists,
                             onDeleteTracksPermanently = onDeleteTracksPermanently,
                             onAddTracksToRoute = onAddTracksToRoute,
-                            onPlaylistEditModeChanged = { isInEditMode = it; onPlaylistEditModeChanged(it) },
+                            onPlaylistEditModeChanged = {
+                                isInEditMode = it
+                                onPlaylistEditModeChanged(it)
+                            },
                             onTrackMenu = { trackMenuTrack = it },
                             initialTabIndex = initialTabIndex,
                             onTabSelected = onTabSelected,
@@ -6465,19 +6470,49 @@ private fun PlaylistEditBottomBar(
                 Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            EditActionButton(Icons.Default.PlayArrow, stringResource(R.string.play), hasSelection, onPlay)
-            EditActionButton(Icons.Default.Add, stringResource(R.string.add), hasSelection, onAdd)
-            if (showShare) {
-                EditActionButton(Icons.Default.Share, stringResource(R.string.share), hasSelection, onShare)
-            }
-            EditActionButton(Icons.Default.Delete, stringResource(R.string.delete), deleteEnabled, onDelete)
-            if (showRename) {
-                EditActionButton(Icons.Default.Edit, stringResource(R.string.rename), renameEnabled, onRename)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                EditActionSlot(true, Icons.Default.PlayArrow, stringResource(R.string.play), hasSelection, onPlay)
+                EditActionSlot(true, Icons.Default.Add, stringResource(R.string.add), hasSelection, onAdd)
+                EditActionSlot(showShare, Icons.Default.Share, stringResource(R.string.share), hasSelection, onShare)
+                EditActionSlot(
+                    true,
+                    Icons.Default.Delete,
+                    stringResource(R.string.delete),
+                    deleteEnabled,
+                    onDelete,
+                )
+                EditActionSlot(
+                    showRename,
+                    Icons.Default.Edit,
+                    stringResource(R.string.rename),
+                    renameEnabled,
+                    onRename,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun RowScope.EditActionSlot(
+    visible: Boolean,
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    if (visible) {
+        EditActionButton(
+            icon = icon,
+            label = label,
+            enabled = enabled,
+            onClick = onClick,
+        )
     }
 }
 
@@ -6489,23 +6524,31 @@ private fun EditActionButton(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.width(64.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconButton(onClick = onClick, enabled = enabled) {
+        Column(
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = enabled, onClick = onClick)
+                    .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Icon(
                 icon,
                 contentDescription = label,
                 tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                 modifier =
                     Modifier
-                        .size(26.dp),
+                        .size(22.dp),
             )
         }
         Text(
-            label,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-            fontSize = 14.sp,
+            text = label,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            fontSize = 11.sp,
         )
     }
 }
