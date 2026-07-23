@@ -1886,7 +1886,7 @@ private fun PermissionState(onRequestPermission: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .padding(20.dp),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = tabContentContainerColor()),
     ) {
         Column(
