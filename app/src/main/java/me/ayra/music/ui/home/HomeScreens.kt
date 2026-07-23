@@ -396,6 +396,7 @@ fun MainScreen(
     var trackMenuTrack by remember { mutableStateOf<Track?>(null) }
     var deleteMenuTrack by remember { mutableStateOf<Track?>(null) }
     val navigationHazeState = rememberHazeState()
+    var isInEditMode by remember { mutableStateOf(false) }
 
     fun navigate(route: MainRoute) {
         usePopTransition = false
@@ -452,7 +453,7 @@ fun MainScreen(
                             onDeletePlaylists = onDeletePlaylists,
                             onDeleteTracksPermanently = onDeleteTracksPermanently,
                             onAddTracksToRoute = onAddTracksToRoute,
-                            onPlaylistEditModeChanged = onPlaylistEditModeChanged,
+                            onPlaylistEditModeChanged = { isInEditMode = it; onPlaylistEditModeChanged(it) },
                             onTrackMenu = { trackMenuTrack = it },
                             initialTabIndex = initialTabIndex,
                             onTabSelected = onTabSelected,
@@ -526,7 +527,7 @@ fun MainScreen(
                 }
             }
             AnimatedVisibility(
-                visible = youtubeMusicEnabled && currentRoute.isMainTab,
+                visible = youtubeMusicEnabled && currentRoute.isMainTab && !isInEditMode,
                 enter = slideInVertically(initialOffsetY = { it }),
                 exit = slideOutVertically(targetOffsetY = { it }),
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -973,6 +974,7 @@ private fun HomeScreen(
     var contentEditSelectAllRequest by rememberSaveable { mutableIntStateOf(0) }
     var contentEditStartRequest by rememberSaveable { mutableIntStateOf(0) }
     var contentEditStartTab by rememberSaveable { mutableStateOf<HomeTab?>(null) }
+    var isTreeMode by rememberSaveable { mutableStateOf(false) }
     val customPlaylists =
         remember(library.playlists) {
             library.playlists.filter { it.id.startsWith(CUSTOM_PLAYLIST_PREFIX) }
@@ -1138,7 +1140,7 @@ private fun HomeScreen(
                                         }
                                     },
                                 )
-                            } else {
+                            } else if (tabs[pagerState.currentPage] != HomeTab.Folder || !isTreeMode) {
                                 BouncyDropdownMenuItem(
                                     text = { Text(stringResource(R.string.edit)) },
                                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
@@ -1324,6 +1326,7 @@ private fun HomeScreen(
                                     contentEditSelectedCount = count
                                     contentEditAllSelected = allSelected
                                 },
+                                onViewModeChanged = { isTreeMode = it },
                             )
                         }
                     }
@@ -4630,6 +4633,7 @@ private fun FolderTab(
     editStartRequest: Int,
     selectAllRequest: Int,
     onEditSelectionChanged: (Int, Boolean) -> Unit,
+    onViewModeChanged: (Boolean) -> Unit = {},
 ) {
     val listState = rememberHomeLazyListState()
     val preferences = rememberSortPreferences()
@@ -4668,6 +4672,7 @@ private fun FolderTab(
             editMode = false
             selectedPaths = emptyList()
         }
+        onViewModeChanged(viewMode == FolderViewMode.Tree)
     }
     LaunchedEffect(editStartRequest) {
         if (editStartRequest > 0 && viewMode == FolderViewMode.Folder && folders.isNotEmpty()) editMode = true
