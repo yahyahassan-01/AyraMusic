@@ -1801,12 +1801,12 @@ private fun YoutubeLibraryScreen(
                 // Fetch liked music detail after library loads
                 if (result.likedMusic != null) {
                     isLoadingLikedMusic = true
-                    repo.getPlaylist(result.likedMusic!!.browseId ?: result.likedMusic!!.id, preferences.countryContent)
+                    repo
+                        .getPlaylist(result.likedMusic!!.browseId ?: result.likedMusic!!.id, preferences.countryContent)
                         .onSuccess { detail ->
                             likedMusicDetail = detail
                             isLoadingLikedMusic = false
-                        }
-                        .onFailure {
+                        }.onFailure {
                             isLoadingLikedMusic = false
                         }
                 }
@@ -1961,61 +1961,15 @@ private fun YoutubeLibraryScreen(
                                     items(1) {
                                         YtmPlaylistCard(
                                             playlist = result.likedMusic!!,
-                                            onClick = { onNavigate(MainRoute.YtmPlaylist(result.likedMusic!!.browseId ?: result.likedMusic!!.id)) },
+                                            onClick = {
+                                                onNavigate(
+                                                    MainRoute.YtmPlaylist(result.likedMusic!!.browseId ?: result.likedMusic!!.id),
+                                                )
+                                            },
                                         )
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    // Playlists section
-                    if (result?.playlists?.isNotEmpty() == true) {
-                        item {
-                            SectionTitle(ytmString("playlists", "Playlists"))
-                        }
-                        item {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(result.playlists.size.coerceAtMost(12)) { index ->
-                                    val playlist = result.playlists[index]
-                                    YtmPlaylistCard(
-                                        playlist = playlist,
-                                        onClick = { onNavigate(MainRoute.YtmPlaylist(playlist.browseId ?: playlist.id)) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Recently Added section (max 25 items)
-                    if (result?.recentSongs?.isNotEmpty() == true) {
-                        item {
-                            SectionTitle(ytmString("recently_added", "Recently added"))
-                        }
-                        item {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(result.recentSongs.take(25).size) { index ->
-                                    val song = result.recentSongs[index]
-                                    YtmSongCard(
-                                        song = song,
-                                        onClick = { onYtmTrackClick(song, result.recentSongs) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Empty state
-                    if (
-                        result == null &&
-                        library.playlists.isEmpty()
-                    ) {
-                        item {
-                            SearchEmpty(ytmString("library_empty", "No playlists found"))
                         }
                     }
 

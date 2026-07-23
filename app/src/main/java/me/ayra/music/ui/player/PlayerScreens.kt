@@ -664,7 +664,7 @@ private fun PlayerSurface(
         tonalElevation = 4.dp,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (fancyPlayerEnabled && track?.albumId != 0L && artwork != null) {
+            if (fancyPlayerEnabled && artwork != null) {
                 FancyPlayerBackground(
                     artwork = artwork,
                     tint = animatedFullscreen,
