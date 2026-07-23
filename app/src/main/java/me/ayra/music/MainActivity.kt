@@ -17,9 +17,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
-import android.util.Log
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -110,6 +110,7 @@ import java.io.File
 import java.util.Locale
 
 const val EXTRA_OPEN_FULLSCREEN_PLAYER = "me.ayra.music.extra.OPEN_FULLSCREEN_PLAYER"
+val MINI_PLAYER_HEIGHT = 70.dp
 
 class MainActivity : ComponentActivity() {
     private var openPlayerRequest by mutableIntStateOf(0)
@@ -1933,10 +1934,11 @@ class VgmFileScanner(
                 onFile(current)
                 continue
             }
-            val children = runCatching { current.listFiles() }.getOrElse { e ->
-                Log.e("VgmFileScanner", "Failed to list files in ${current.absolutePath}", e)
-                null
-            } ?: continue
+            val children =
+                runCatching { current.listFiles() }.getOrElse { e ->
+                    Log.e("VgmFileScanner", "Failed to list files in ${current.absolutePath}", e)
+                    null
+                } ?: continue
             children.forEach { child -> pending += child }
         }
     }
@@ -2324,11 +2326,14 @@ fun MusicApp(
                     onRepeat = viewModel::toggleRepeat,
                     collapsedBottomPadding =
                         if (youtubeMusicEnabled && navigator.currentRoute.isMainTab) {
-                            92.dp
+                            run {
+                                val density = LocalDensity.current
+                                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 8.dp + MINI_PLAYER_HEIGHT }
+                            }
                         } else {
                             run {
                                 val density = LocalDensity.current
-                                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 8.dp }
+                                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
                             }
                         },
                 )

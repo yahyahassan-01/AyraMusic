@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -165,11 +166,11 @@ import me.ayra.music.lyrics.LyricsRepository
 import me.ayra.music.lyrics.LyricsSearchResult
 import me.ayra.music.ui.components.BouncyDropdownMenu
 import me.ayra.music.ui.components.BouncyDropdownMenuItem
-import me.ayra.music.util.MusicPreferences
 import me.ayra.music.util.AppEvents
-import me.ayra.music.ytm.YtmFeature
+import me.ayra.music.util.MusicPreferences
 import me.ayra.music.ytm.YtmDownloadProgress
 import me.ayra.music.ytm.YtmDownloadService
+import me.ayra.music.ytm.YtmFeature
 import me.ayra.music.ytm.ytmVideoId
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -354,18 +355,13 @@ fun PlayerSheet(
         }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val navigationBarBottom = if (!YtmFeature.isEnabled(context)) {
-            with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-        } else {
-            0.dp
-        }
         val floatingMiniPlayer = miniPlayerStyle != MusicPreferences.MINI_PLAYER_STYLE_FILLED
         val collapsedOffsetPx =
             with(density) {
-                (maxHeight - miniPlayerHeight - navigationBarBottom - collapsedBottomPadding).toPx().coerceAtLeast(0f)
+                (maxHeight - miniPlayerHeight - collapsedBottomPadding).toPx().coerceAtLeast(0f)
             }
         val miniHorizontalPadding = if (floatingMiniPlayer) 10.dp else 0.dp
-        val maxCoverSize = maxWidth - 48.dp
+        val maxCoverSize = (maxWidth - 48.dp).coerceAtMost(maxHeight * 0.45f)
 
         SideEffect {
             draggableState.updateAnchors(
@@ -2361,7 +2357,7 @@ private fun Controls(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(top = 22.dp, bottom = 28.dp),
+                .padding(top = 16.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

@@ -25,20 +25,21 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -81,13 +82,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
@@ -102,6 +107,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.ayra.music.BuildConfig
 import me.ayra.music.LibraryState
+import me.ayra.music.MINI_PLAYER_HEIGHT
 import me.ayra.music.PlaylistGroup
 import me.ayra.music.R
 import me.ayra.music.Track
@@ -447,11 +453,19 @@ object YtmFeature {
                 NavItem(MainRoute.YoutubeLibrary, stringResource(R.string.library), Icons.Filled.Folder),
                 NavItem(MainRoute.Search, stringResource(R.string.search), Icons.Filled.Search),
             )
+        val density = LocalDensity.current
+        val bottomInset =
+            with(density) {
+                WindowInsets.navigationBars
+                    .getBottom(density)
+                    .toDp()
+            }
+
         Surface(
             modifier =
                 modifier
-                    .fillMaxWidth()
-                    .height(84.dp)
+                    .height(MINI_PLAYER_HEIGHT + bottomInset)
+                    .navigationBarsPadding()
                     .hazeEffect(
                         state = hazeState,
                         style = navigationHazeStyle(),
@@ -2960,18 +2974,20 @@ private fun Context.ytmString(
 // Shimmer/Skeleton loading effect
 @Composable
 private fun rememberShimmerBrush(): Brush {
-    val shimmerColors = listOf(
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.2f),
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-    )
+    val shimmerColors =
+        listOf(
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.2f),
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+        )
     val transition = rememberInfiniteTransition(label = "shimmer")
     val translateAnim by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1000f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
-        ),
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(1200, easing = LinearEasing),
+            ),
         label = "shimmer-translate",
     )
     return Brush.linearGradient(
@@ -2988,42 +3004,42 @@ private fun ShimmerBox(
 ) {
     val brush = rememberShimmerBrush()
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(brush),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(brush),
     )
 }
 
 @Composable
-private fun ShimmerCard(
-    modifier: Modifier = Modifier,
-) {
+private fun ShimmerCard(modifier: Modifier = Modifier) {
     Column(modifier = modifier.width(150.dp)) {
         ShimmerBox(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
             cornerRadius = 14.dp,
         )
         Spacer(modifier = Modifier.height(8.dp))
         ShimmerBox(
-            modifier = Modifier
-                .height(14.dp)
-                .fillMaxWidth(0.8f),
+            modifier =
+                Modifier
+                    .height(14.dp)
+                    .fillMaxWidth(0.8f),
         )
         Spacer(modifier = Modifier.height(4.dp))
         ShimmerBox(
-            modifier = Modifier
-                .height(10.dp)
-                .fillMaxWidth(0.5f),
+            modifier =
+                Modifier
+                    .height(10.dp)
+                    .fillMaxWidth(0.5f),
         )
     }
 }
 
 @Composable
-private fun ShimmerRow(
-    count: Int = 5,
-) {
+private fun ShimmerRow(count: Int = 5) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -3036,27 +3052,31 @@ private fun ShimmerRow(
 @Composable
 private fun YouTubeHomeShimmer() {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         ShimmerBox(
-            modifier = Modifier
-                .height(28.dp)
-                .fillMaxWidth(0.4f),
+            modifier =
+                Modifier
+                    .height(28.dp)
+                    .fillMaxWidth(0.4f),
         )
         ShimmerRow(count = 5)
         ShimmerBox(
-            modifier = Modifier
-                .height(20.dp)
-                .fillMaxWidth(0.3f),
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.3f),
         )
         ShimmerRow(count = 5)
         ShimmerBox(
-            modifier = Modifier
-                .height(20.dp)
-                .fillMaxWidth(0.25f),
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.25f),
         )
         ShimmerRow(count = 5)
     }
@@ -3065,21 +3085,24 @@ private fun YouTubeHomeShimmer() {
 @Composable
 private fun LibraryShimmer() {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         ShimmerBox(
-            modifier = Modifier
-                .height(20.dp)
-                .fillMaxWidth(0.3f),
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.3f),
         )
         ShimmerRow(count = 4)
         ShimmerBox(
-            modifier = Modifier
-                .height(20.dp)
-                .fillMaxWidth(0.25f),
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.25f),
         )
         ShimmerRow(count = 4)
     }
@@ -3088,9 +3111,10 @@ private fun LibraryShimmer() {
 @Composable
 private fun SearchShimmer() {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         repeat(6) {
@@ -3100,21 +3124,24 @@ private fun SearchShimmer() {
                     cornerRadius = 8.dp,
                 )
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 12.dp),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     ShimmerBox(
-                        modifier = Modifier
-                            .height(14.dp)
-                            .fillMaxWidth(0.7f),
+                        modifier =
+                            Modifier
+                                .height(14.dp)
+                                .fillMaxWidth(0.7f),
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     ShimmerBox(
-                        modifier = Modifier
-                            .height(12.dp)
-                            .fillMaxWidth(0.5f),
+                        modifier =
+                            Modifier
+                                .height(12.dp)
+                                .fillMaxWidth(0.5f),
                     )
                 }
             }

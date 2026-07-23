@@ -51,7 +51,7 @@ android {
             signingConfig = signingConfigs["release"]
         }
         release {
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             isShrinkResources = false
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
             buildConfigField("boolean", "IS_YTM_BUILD", "false")
@@ -113,7 +113,7 @@ android {
         create("releaseVGMYTM") {
             initWith(getByName("releaseVGM"))
             matchingFallbacks += listOf("releaseVGM", "release")
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             isShrinkResources = false
             versionNameSuffix = "-vgm-ytm"
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
