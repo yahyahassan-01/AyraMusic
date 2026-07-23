@@ -27,9 +27,14 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,12 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -190,9 +190,10 @@ data class Track(
     val artworkUri: Uri? = null,
 ) {
     val albumArtUri: Uri?
-        get() = artworkUri ?: albumId.takeIf { it != 0L }?.let {
-            ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), it)
-        }
+        get() =
+            artworkUri ?: albumId.takeIf { it != 0L }?.let {
+                ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), it)
+            }
 }
 
 data class AudioInfo(
@@ -553,7 +554,11 @@ class MusicViewModel(
         queue: List<me.ayra.music.ytm.YtmSong> = listOf(song),
     ): Boolean {
         val context = getApplication<Application>()
-        if (!me.ayra.music.ytm.YtmFeature.isEnabled(context)) return false
+        if (!me.ayra.music.ytm.YtmFeature
+                .isEnabled(context)
+        ) {
+            return false
+        }
         val player = controller ?: return false
         val ytmTracks = queue.map { it.toLocalTrack() }
         val startIndex = queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
@@ -632,13 +637,6 @@ class MusicViewModel(
                 currentTrack = state.currentTrack?.takeIf { it.id != trackId } ?: updatedTrack ?: state.currentTrack,
             )
         }
-        val player = controller ?: return
-        val index = _playerState.value.queue.indexOfFirst { it.id == trackId }
-        val replacement = updatedTrack ?: return
-        if (index >= 0 && index < player.mediaItemCount) {
-            runCatching { player.replaceMediaItem(index, replacement.toMediaItem()) }
-        }
-        publishPlayerState()
     }
 
     private fun recordTrackPlayed(trackId: Long) {
@@ -705,11 +703,15 @@ class MusicViewModel(
     fun toggleYtmLike(videoId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
-            val accountRepository = me.ayra.music.ytm.YtmAccountRepository(context)
+            val accountRepository =
+                me.ayra.music.ytm
+                    .YtmAccountRepository(context)
             val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
             if (cookie.isBlank()) return@launch
 
-            val repo = me.ayra.music.ytm.YtmRepository(context)
+            val repo =
+                me.ayra.music.ytm
+                    .YtmRepository(context)
             val isLiked = repo.isVideoLiked(videoId, cookie)
             if (isLiked) {
                 repo.removeFromLiked(videoId, cookie)
@@ -1009,8 +1011,7 @@ class MusicViewModel(
             }
     }
 
-    private fun Track.withCachedYtmMetadata(): Track =
-        ytmMetadataByTrackId[id]?.let { metadata -> withYtmMetadata(metadata) } ?: this
+    private fun Track.withCachedYtmMetadata(): Track = ytmMetadataByTrackId[id]?.let { metadata -> withYtmMetadata(metadata) } ?: this
 
     private fun Track.withYtmMetadata(metadata: YtmPlaybackMetadata): Track =
         copy(
@@ -2237,21 +2238,35 @@ fun MusicApp(
             )
 
             // Check YTM liked status when track changes
-            val currentYtmVideoId = playerState.currentTrack?.uri?.scheme == "ytm" &&
-                playerState.currentTrack?.uri?.host?.isNotBlank() == true
+            val currentYtmVideoId =
+                playerState.currentTrack?.uri?.scheme == "ytm" &&
+                    playerState.currentTrack
+                        ?.uri
+                        ?.host
+                        ?.isNotBlank() == true
             LaunchedEffect(playerState.currentTrack?.id, currentYtmVideoId) {
                 if (currentYtmVideoId) {
-                    val videoId = playerState.currentTrack?.uri?.host.orEmpty()
+                    val videoId =
+                        playerState.currentTrack
+                            ?.uri
+                            ?.host
+                            .orEmpty()
                     if (videoId.isNotBlank()) {
-                        isYtmLiked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            val accountRepository = me.ayra.music.ytm.YtmAccountRepository(context)
-                            val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
-                            if (cookie.isBlank()) false
-                            else {
-                                val repo = me.ayra.music.ytm.YtmRepository(context)
-                                repo.isVideoLiked(videoId, cookie)
+                        isYtmLiked =
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                val accountRepository =
+                                    me.ayra.music.ytm
+                                        .YtmAccountRepository(context)
+                                val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
+                                if (cookie.isBlank()) {
+                                    false
+                                } else {
+                                    val repo =
+                                        me.ayra.music.ytm
+                                            .YtmRepository(context)
+                                    repo.isVideoLiked(videoId, cookie)
+                                }
                             }
-                        }
                     }
                 } else {
                     isYtmLiked = false
@@ -2300,9 +2315,13 @@ fun MusicApp(
                     onQueueTrackClick = { track -> viewModel.playTrack(track, playerState.queue) },
                     onRepeat = viewModel::toggleRepeat,
                     collapsedBottomPadding =
-                        if (youtubeMusicEnabled && navigator.currentRoute.isMainTab) 92.dp else run {
-                            val density = LocalDensity.current
-                            with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 8.dp }
+                        if (youtubeMusicEnabled && navigator.currentRoute.isMainTab) {
+                            92.dp
+                        } else {
+                            run {
+                                val density = LocalDensity.current
+                                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 8.dp }
+                            }
                         },
                 )
             }
