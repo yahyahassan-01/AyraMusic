@@ -23,7 +23,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,6 +44,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -104,6 +104,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SnippetFolder
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
@@ -140,6 +141,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -150,11 +155,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -2119,6 +2122,7 @@ private fun PlaylistTab(
             customPlaylists.filter { it.id in selected }
         }
     val selectedTracks = remember(selectedPlaylists) { selectedPlaylists.flatMap { it.tracks }.distinctBy { it.id } }
+    val focusRequester = remember { FocusRequester() }
 
     // Fetch YTM liked music only if not cached
     LaunchedEffect(isYtmEnabled) {
@@ -2191,20 +2195,65 @@ private fun PlaylistTab(
         )
     }
     if (createDialog) {
+        LaunchedEffect(Unit) {
+            focusRequester.requestFocus()
+        }
+
         AlertDialog(
             onDismissRequest = { createDialog = false },
-            title = { Text(stringResource(R.string.create_playlist)) },
+            title = {
+                Text(stringResource(R.string.create_playlist))
+            },
             text = {
                 OutlinedTextField(
                     value = playlistName,
-                    onValueChange = { playlistName = it },
+                    onValueChange = {
+                        if (it.length <= 64) {
+                            playlistName = it
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
                     singleLine = true,
-                    label = { Text(stringResource(R.string.playlist_name)) },
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    label = {
+                        Text(stringResource(R.string.playlist_name))
+                    },
+                    placeholder = {
+                        Text("My Playlist")
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.QueueMusic,
+                            contentDescription = null,
+                        )
+                    },
+                    supportingText = {
+                        Text("${playlistName.length}/64")
+                    },
+                    keyboardOptions =
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Done,
+                        ),
+                    keyboardActions =
+                        KeyboardActions(
+                            onDone = {
+                                val name = playlistName.trim()
+                                if (name.isNotEmpty()) {
+                                    createDialog = false
+                                    playlistName = ""
+                                    onCreatePlaylist(name)
+                                }
+                            },
+                        ),
                 )
             },
             confirmButton = {
                 TextButton(
+                    enabled = playlistName.isNotBlank(),
                     onClick = {
                         val name = playlistName.trim()
                         if (name.isNotEmpty()) {
@@ -2213,11 +2262,16 @@ private fun PlaylistTab(
                             onCreatePlaylist(name)
                         }
                     },
-                    enabled = playlistName.isNotBlank(),
-                ) { Text(stringResource(R.string.next)) }
+                ) {
+                    Text(stringResource(R.string.next))
+                }
             },
             dismissButton = {
-                TextButton(onClick = { createDialog = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(
+                    onClick = { createDialog = false },
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
             },
         )
     }
@@ -3058,25 +3112,71 @@ private fun AddToPlaylistScreen(
 ) {
     var createDialog by rememberSaveable { mutableStateOf(false) }
     var playlistName by rememberSaveable { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
     val primaryTrack = tracks.firstOrNull()
     val targetSubtitle =
         primaryTrack?.title?.takeIf { tracks.size == 1 }
             ?: stringResource(R.string.tracks_count, tracks.size)
     if (createDialog) {
+        LaunchedEffect(Unit) {
+            focusRequester.requestFocus()
+        }
+
         AlertDialog(
             onDismissRequest = { createDialog = false },
-            title = { Text(stringResource(R.string.create_playlist)) },
+            title = {
+                Text(stringResource(R.string.create_playlist))
+            },
             text = {
                 OutlinedTextField(
                     value = playlistName,
-                    onValueChange = { playlistName = it },
+                    onValueChange = {
+                        if (it.length <= 64) {
+                            playlistName = it
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
                     singleLine = true,
-                    label = { Text(stringResource(R.string.playlist_name)) },
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    label = {
+                        Text(stringResource(R.string.playlist_name))
+                    },
+                    placeholder = {
+                        Text("My Playlist")
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.QueueMusic,
+                            contentDescription = null,
+                        )
+                    },
+                    supportingText = {
+                        Text("${playlistName.length}/64")
+                    },
+                    keyboardOptions =
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Done,
+                        ),
+                    keyboardActions =
+                        KeyboardActions(
+                            onDone = {
+                                val name = playlistName.trim()
+                                if (name.isNotEmpty()) {
+                                    createDialog = false
+                                    playlistName = ""
+                                    onCreatePlaylist(name)
+                                }
+                            },
+                        ),
                 )
             },
             confirmButton = {
                 TextButton(
+                    enabled = playlistName.isNotBlank(),
                     onClick = {
                         val name = playlistName.trim()
                         if (name.isNotEmpty()) {
@@ -3085,11 +3185,16 @@ private fun AddToPlaylistScreen(
                             onCreatePlaylist(name)
                         }
                     },
-                    enabled = playlistName.isNotBlank(),
-                ) { Text(stringResource(R.string.done)) }
+                ) {
+                    Text(stringResource(R.string.next))
+                }
             },
             dismissButton = {
-                TextButton(onClick = { createDialog = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(
+                    onClick = { createDialog = false },
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
             },
         )
     }
@@ -5409,18 +5514,20 @@ private fun albumSharedKey(albumId: Long): String = "album-art-$albumId"
 // Shimmer/Skeleton loading effect
 @Composable
 private fun rememberShimmerBrush(): Brush {
-    val shimmerColors = listOf(
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.2f),
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-    )
+    val shimmerColors =
+        listOf(
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.2f),
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+        )
     val transition = rememberInfiniteTransition(label = "shimmer")
     val translateAnim by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1000f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
-        ),
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(1200, easing = LinearEasing),
+            ),
         label = "shimmer-translate",
     )
     return Brush.linearGradient(
@@ -5437,72 +5544,73 @@ private fun ShimmerBox(
 ) {
     val brush = rememberShimmerBrush()
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(brush),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(brush),
     )
 }
 
 @Composable
-private fun ShimmerCard(
-    modifier: Modifier = Modifier,
-) {
+private fun ShimmerCard(modifier: Modifier = Modifier) {
     Column(modifier = modifier.width(150.dp)) {
         ShimmerBox(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
             cornerRadius = 14.dp,
         )
         Spacer(modifier = Modifier.height(8.dp))
         ShimmerBox(
-            modifier = Modifier
-                .height(14.dp)
-                .fillMaxWidth(0.8f),
+            modifier =
+                Modifier
+                    .height(14.dp)
+                    .fillMaxWidth(0.8f),
         )
         Spacer(modifier = Modifier.height(4.dp))
         ShimmerBox(
-            modifier = Modifier
-                .height(10.dp)
-                .fillMaxWidth(0.5f),
+            modifier =
+                Modifier
+                    .height(10.dp)
+                    .fillMaxWidth(0.5f),
         )
     }
 }
 
 @Composable
-private fun ShimmerSongCard(
-    modifier: Modifier = Modifier,
-) {
+private fun ShimmerSongCard(modifier: Modifier = Modifier) {
     Row(modifier = modifier) {
         ShimmerBox(
             modifier = Modifier.size(56.dp),
             cornerRadius = 8.dp,
         )
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             ShimmerBox(
-                modifier = Modifier
-                    .height(14.dp)
-                    .fillMaxWidth(0.7f),
+                modifier =
+                    Modifier
+                        .height(14.dp)
+                        .fillMaxWidth(0.7f),
             )
             Spacer(modifier = Modifier.height(6.dp))
             ShimmerBox(
-                modifier = Modifier
-                    .height(12.dp)
-                    .fillMaxWidth(0.5f),
+                modifier =
+                    Modifier
+                        .height(12.dp)
+                        .fillMaxWidth(0.5f),
             )
         }
     }
 }
 
 @Composable
-private fun ShimmerRow(
-    count: Int = 5,
-) {
+private fun ShimmerRow(count: Int = 5) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -5515,31 +5623,35 @@ private fun ShimmerRow(
 @Composable
 private fun YouTubeHomeShimmer() {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // Header shimmer
         ShimmerBox(
-            modifier = Modifier
-                .height(28.dp)
-                .fillMaxWidth(0.4f),
+            modifier =
+                Modifier
+                    .height(28.dp)
+                    .fillMaxWidth(0.4f),
         )
         // Quick picks shimmer
         ShimmerRow(count = 5)
         // Section shimmer
         ShimmerBox(
-            modifier = Modifier
-                .height(20.dp)
-                .fillMaxWidth(0.3f),
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.3f),
         )
         ShimmerRow(count = 5)
         // Another section
         ShimmerBox(
-            modifier = Modifier
-                .height(20.dp)
-                .fillMaxWidth(0.25f),
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.25f),
         )
         ShimmerRow(count = 5)
     }
@@ -5548,23 +5660,26 @@ private fun YouTubeHomeShimmer() {
 @Composable
 private fun LibraryShimmer() {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // Section shimmer
         ShimmerBox(
-            modifier = Modifier
-                .height(20.dp)
-                .fillMaxWidth(0.3f),
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.3f),
         )
         ShimmerRow(count = 4)
         // Another section
         ShimmerBox(
-            modifier = Modifier
-                .height(20.dp)
-                .fillMaxWidth(0.25f),
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.25f),
         )
         ShimmerRow(count = 4)
     }
@@ -5573,9 +5688,10 @@ private fun LibraryShimmer() {
 @Composable
 private fun SearchShimmer() {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         repeat(6) {
