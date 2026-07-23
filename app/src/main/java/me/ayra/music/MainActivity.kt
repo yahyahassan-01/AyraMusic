@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -1823,12 +1824,16 @@ class VgmFileScanner(
         scanRoots().forEach { root ->
             root.walkReadableFiles { file ->
                 if (!file.isVgmFile()) return@walkReadableFiles
-                scanned += file.toScannedTrack(dao)
-                onPartial(
-                    scanned
-                        .distinctBy { it.track.uri }
-                        .sortedWith(compareBy({ it.track.folder.lowercase(Locale.ROOT) }, { it.track.title.lowercase(Locale.ROOT) })),
-                )
+                try {
+                    scanned += file.toScannedTrack(dao)
+                    onPartial(
+                        scanned
+                            .distinctBy { it.track.uri }
+                            .sortedWith(compareBy({ it.track.folder.lowercase(Locale.ROOT) }, { it.track.title.lowercase(Locale.ROOT) })),
+                    )
+                } catch (e: Exception) {
+                    Log.e("VgmFileScanner", "Failed to scan ${file.absolutePath}", e)
+                }
             }
         }
         return scanned
@@ -1911,7 +1916,7 @@ class VgmFileScanner(
     }
 
     private fun File.storageRootOrNull(): File? {
-        val segments = absoluteFile.toPath().map { it.toString() }
+        val segments = absoluteFile.absolutePath.split(File.separator)
         val androidIndex = segments.indexOf("Android")
         if (androidIndex <= 0) return this.takeIf { it.exists() && it.isDirectory }
         return File(segments.take(androidIndex).joinToString(File.separator))
@@ -1928,7 +1933,10 @@ class VgmFileScanner(
                 onFile(current)
                 continue
             }
-            val children = runCatching { current.listFiles() }.getOrNull() ?: continue
+            val children = runCatching { current.listFiles() }.getOrElse { e ->
+                Log.e("VgmFileScanner", "Failed to list files in ${current.absolutePath}", e)
+                null
+            } ?: continue
             children.forEach { child -> pending += child }
         }
     }
