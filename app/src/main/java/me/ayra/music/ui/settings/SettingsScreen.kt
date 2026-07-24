@@ -748,6 +748,7 @@ private fun PlayerSettings() {
     var crossfadeSeconds by rememberSaveable { mutableIntStateOf(preferences.loadCrossfadeSeconds()) }
     var stopOnTaskRemoved by rememberSaveable { mutableStateOf(preferences.loadStopOnTaskRemoved()) }
     var pauseWhenVolumeZero by rememberSaveable { mutableStateOf(preferences.loadPauseWhenVolumeZero()) }
+    var showAudioInfo by rememberSaveable { mutableStateOf(preferences.loadShowAudioInfo()) }
 
     SettingsPage {
         SettingsGroup {
@@ -794,6 +795,16 @@ private fun PlayerSettings() {
                 onValueChange = {
                     crossfadeSeconds = it.roundToInt().coerceIn(0, 5)
                     preferences.saveCrossfadeSeconds(crossfadeSeconds)
+                },
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                title = stringResource(R.string.show_audio_info),
+                subtitle = stringResource(R.string.show_audio_info_subtitle),
+                checked = showAudioInfo,
+                onCheckedChange = {
+                    showAudioInfo = it
+                    preferences.saveShowAudioInfo(it)
                 },
             )
         }

@@ -234,6 +234,7 @@ private class PlayerAnimationState {
 private class PlayerUiState {
     var disableAlbumDynamicColor by mutableStateOf(false)
     var fancyPlayerEnabled by mutableStateOf(false)
+    var showAudioInfo by mutableStateOf(true)
     var artworkSeedColor by mutableStateOf<Int?>(null)
     var surfaceRootCoordinates by mutableStateOf<LayoutCoordinates?>(null)
 }
@@ -599,12 +600,14 @@ private fun PlayerSurface(
     LaunchedEffect(Unit) {
         uiState.disableAlbumDynamicColor = preferences.loadDisableAlbumDynamicColor()
         uiState.fancyPlayerEnabled = preferences.loadFancyPlayerEnabled()
+        uiState.showAudioInfo = preferences.loadShowAudioInfo()
     }
     DisposableEffect(preferences) {
         val listener =
             SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
                 uiState.disableAlbumDynamicColor = preferences.loadDisableAlbumDynamicColor()
                 uiState.fancyPlayerEnabled = preferences.loadFancyPlayerEnabled()
+                uiState.showAudioInfo = preferences.loadShowAudioInfo()
             }
         preferences.registerSettingsListener(listener)
         onDispose { preferences.unregisterSettingsListener(listener) }
@@ -1454,6 +1457,10 @@ private fun PlayerMetadata(
     track: Track?,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val preferences = remember(context) { MusicPreferences(context) }
+    val showAudioInfo = remember { preferences.loadShowAudioInfo() }
+
     Column(
         modifier = modifier.padding(top = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1472,15 +1479,17 @@ private fun PlayerMetadata(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        track?.audioInfo?.formatAudioInfo()?.let { info ->
-            Text(
-                info,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+        if (showAudioInfo) {
+            track?.audioInfo?.formatAudioInfo()?.let { info ->
+                Text(
+                    info,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
     }
 }

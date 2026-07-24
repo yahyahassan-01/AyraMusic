@@ -1551,11 +1551,7 @@ class YtmRepository(
         client.close()
     }
 
-    private fun getSignatureTimestamp(): Int {
-        val now = java.time.Instant.now()
-        val epoch = java.time.Instant.parse("1970-01-01T00:00:00Z")
-        return ((now.epochSecond - epoch.epochSecond) / 86400).toInt()
-    }
+    private fun getSignatureTimestamp(): Int = (System.currentTimeMillis() / 86_400_000L).toInt()
 
     @kotlinx.serialization.Serializable
     data class AccountInfo(

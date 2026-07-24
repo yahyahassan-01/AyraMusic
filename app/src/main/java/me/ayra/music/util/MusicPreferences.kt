@@ -114,6 +114,12 @@ class MusicPreferences(
         preferences.edit().putBoolean(KEY_PAUSE_WHEN_VOLUME_ZERO, value).apply()
     }
 
+    fun loadShowAudioInfo(): Boolean = preferences.getBoolean(KEY_SHOW_AUDIO_INFO, true)
+
+    fun saveShowAudioInfo(value: Boolean) {
+        preferences.edit().putBoolean(KEY_SHOW_AUDIO_INFO, value).apply()
+    }
+
     fun loadHiddenFolders(): Set<String> = preferences.getStringSet(KEY_HIDDEN_FOLDERS, emptySet()).orEmpty()
 
     fun saveHiddenFolders(value: Set<String>) {
@@ -225,6 +231,7 @@ class MusicPreferences(
         private const val KEY_CROSSFADE_SECONDS = "crossfade_seconds"
         private const val KEY_FANCY_PLAYER_ENABLED = "fancy_player_enabled"
         private const val KEY_FANCY_BACKGROUND_ENABLED = "fancy_background_enabled"
+        private const val KEY_SHOW_AUDIO_INFO = "show_audio_info"
         private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
         private const val KEY_LAST_FOLDER_TREE_PATH = "last_folder_tree_path"
         private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
