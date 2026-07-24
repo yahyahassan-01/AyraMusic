@@ -120,6 +120,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         consumeOpenPlayerIntent(intent)
         enableEdgeToEdge()
+        // For legacy SDK < 23, manually set statusbar color based on app theme settings
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            val preferences = MusicPreferences(this)
+            val themeMode = ThemeMode.entries.firstOrNull { it.name == preferences.loadThemeMode() } ?: ThemeMode.Auto
+            val isDarkTheme = when (themeMode) {
+                ThemeMode.Auto -> resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+                ThemeMode.Light -> false
+                ThemeMode.Dark -> true
+            }
+            window.statusBarColor = if (isDarkTheme) 0xFF121212.toInt() else 0xFFFFFFFF.toInt()
+        }
         setContent {
             val preferences = remember(this) { MusicPreferences(this) }
             var themeMode by remember {
@@ -702,15 +715,15 @@ class MusicViewModel(
         toggleFavoriteItem(FavoriteType.Track, trackId.toString())
     }
 
-    fun toggleYtmLike(videoId: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            val accountRepository =
-                me.ayra.music.ytm
-                    .YtmAccountRepository(context)
-            val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
-            if (cookie.isBlank()) return@launch
+    fun toggleYtmLike(videoId: String): Boolean {
+        val context = getApplication<Application>()
+        val accountRepository =
+            me.ayra.music.ytm
+                .YtmAccountRepository(context)
+        val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
+        if (cookie.isBlank()) return false
 
+        viewModelScope.launch(Dispatchers.IO) {
             val repo =
                 me.ayra.music.ytm
                     .YtmRepository(context)
@@ -721,6 +734,7 @@ class MusicViewModel(
                 repo.addToLiked(videoId, cookie)
             }
         }
+        return true
     }
 
     fun toggleFavoriteItem(
@@ -2311,8 +2325,11 @@ fun MusicApp(
                     onToggleFavorite = {
                         val track = playerState.currentTrack
                         if (track != null && track.uri.scheme == "ytm" && track.uri.host?.isNotBlank() == true) {
-                            viewModel.toggleYtmLike(track.uri.host!!)
-                            isYtmLiked = !isYtmLiked
+                            if (!viewModel.toggleYtmLike(track.uri.host!!)) {
+                                showYtmDisabledDialog = true
+                            } else {
+                                isYtmLiked = !isYtmLiked
+                            }
                         } else {
                             track?.id?.let(viewModel::toggleFavorite)
                         }
