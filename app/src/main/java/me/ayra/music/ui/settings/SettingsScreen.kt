@@ -1,6 +1,7 @@
 package me.ayra.music.ui.settings
 
 import android.os.Build
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
@@ -11,9 +12,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -46,6 +54,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
@@ -85,8 +94,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -100,6 +113,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import me.ayra.music.BuildConfig
 import me.ayra.music.FolderGroup
 import me.ayra.music.LibraryState
@@ -113,6 +128,7 @@ import me.ayra.music.ui.theme.colorSchemeFromSeed
 import me.ayra.music.ui.theme.musicColorScheme
 import me.ayra.music.ui.theme.neutralColorScheme
 import me.ayra.music.ui.theme.presetPalettes
+import me.ayra.music.util.AppEvents
 import me.ayra.music.util.MusicPreferences
 import me.ayra.music.ytm.YtmFeature
 import me.ayra.music.ytm.YtmStreamCache
@@ -127,6 +143,9 @@ private enum class SettingsCategory(
 ) {
     LookAndFeel(R.string.look_and_feel),
     Player(R.string.player),
+
+    // TODO: Improve this
+    // CustomButtons(R.string.custom_buttons),
     Library(R.string.library),
     Playlist(R.string.playlist),
     HideFolders(R.string.hide_folder, depth = 2),
@@ -177,6 +196,13 @@ fun SettingsScreen(
     var selectedCategory by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     var selectedYtmSettings by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    // Explicit focus targets for D-pad navigation. Relying on Compose's implicit spatial focus
+    // search alone was unreliable here (pressing Down from the back button would not move focus
+    // into the list below it), so we wire the "down" direction explicitly. contentFocusRequester
+    // is recreated per page so requesting focus always lands on the first focusable row of
+    // whatever category/page is currently shown.
+    val backFocusRequester = remember { FocusRequester() }
+    val contentFocusRequester = remember(selectedCategory, selectedYtmSettings) { FocusRequester() }
     val title =
         when {
             selectedYtmSettings -> YtmFeature.settingsTitle(context)
@@ -218,6 +244,10 @@ fun SettingsScreen(
     ) {
         AnimatedContent(
             targetState = selectedCategory to selectedYtmSettings,
+            modifier =
+                Modifier
+                    .focusRequester(contentFocusRequester)
+                    .focusGroup(),
             transitionSpec = {
                 val targetDepth = if (targetState.second) 1 else targetState.first?.depth ?: 0
                 val initialDepth = if (initialState.second) 1 else initialState.first?.depth ?: 0
@@ -252,6 +282,11 @@ fun SettingsScreen(
                     PlayerSettings()
                 }
 
+                // TODO: Improve this
+                // SettingsCategory.CustomButtons -> {
+                //     CustomButtonsSettings()
+                // }
+
                 SettingsCategory.Library -> {
                     LibrarySettings(
                         library = library,
@@ -284,6 +319,8 @@ fun SettingsScreen(
         SettingsHeader(
             title = title,
             onBack = { backInSettings() },
+            backFocusRequester = backFocusRequester,
+            contentFocusRequester = contentFocusRequester,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
@@ -347,6 +384,13 @@ private fun SettingsCategoryList(
                     subtitle = stringResource(R.string.player_subtitle),
                     icon = Icons.Rounded.PlayCircle,
                     onClick = { onCategorySelected(SettingsCategory.Player) },
+                )
+                SettingsDivider()
+                SettingsNavigationRow(
+                    title = stringResource(R.string.custom_buttons),
+                    subtitle = stringResource(R.string.custom_buttons_subtitle),
+                    icon = Icons.Rounded.Gamepad,
+                    onClick = { onCategorySelected(SettingsCategory.CustomButtons) },
                 )
                 SettingsDivider()
                 SettingsNavigationRow(
@@ -495,13 +539,15 @@ private fun AboutLinkButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier =
             modifier
                 .height(48.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.76f))
-                .clickable(onClick = onClick)
+                .settingsFocusHighlight(interactionSource, shape = RoundedCornerShape(16.dp))
+                .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
                 .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -812,6 +858,258 @@ private fun PlayerSettings() {
 }
 
 @Composable
+private fun CustomButtonsSettings() {
+    val preferences = rememberPreferences()
+    var customButtonsEnabled by rememberSaveable { mutableStateOf(preferences.loadCustomButtonsEnabled()) }
+    var interfaceButton1 by rememberSaveable { mutableIntStateOf(preferences.loadInterfaceButton1()) }
+    var interfaceButton2 by rememberSaveable { mutableIntStateOf(preferences.loadInterfaceButton2()) }
+    var fullscreenPlayPause by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenPlayPause()) }
+    var fullscreenSeekBack by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenSeekBack()) }
+    var fullscreenSeekForward by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenSeekForward()) }
+    var fullscreenNext by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenNext()) }
+    var fullscreenPrevious by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenPrevious()) }
+    var fullscreenRandom by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenRandom()) }
+    var fullscreenFavorite by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenFavorite()) }
+    var fullscreenLoop by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenLoop()) }
+    var fullscreenLyric by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenLyric()) }
+    var fullscreenAddTo by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenAddTo()) }
+    var fullscreenMenu by rememberSaveable { mutableIntStateOf(preferences.loadFullscreenMenu()) }
+
+    SettingsPage {
+        SettingsGroup {
+            SettingsSwitchRow(
+                title = stringResource(R.string.custom_buttons_enabled),
+                subtitle = stringResource(R.string.custom_buttons_subtitle),
+                checked = customButtonsEnabled,
+                onCheckedChange = {
+                    customButtonsEnabled = it
+                    preferences.saveCustomButtonsEnabled(it)
+                },
+            )
+        }
+
+        if (customButtonsEnabled) {
+            SettingsSectionTitle(stringResource(R.string.interface_buttons))
+            SettingsGroup {
+                ButtonSettingRow(
+                    title = stringResource(R.string.button_1),
+                    keyCode = interfaceButton1,
+                    onValueChange = {
+                        interfaceButton1 = it.keyCode
+                        preferences.saveInterfaceButton1(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.button_2),
+                    keyCode = interfaceButton2,
+                    onValueChange = {
+                        interfaceButton2 = it.keyCode
+                        preferences.saveInterfaceButton2(it.keyCode)
+                    },
+                )
+            }
+
+            SettingsSectionTitle(stringResource(R.string.fullscreen_buttons))
+            SettingsGroup {
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_play_pause),
+                    keyCode = fullscreenPlayPause,
+                    onValueChange = {
+                        fullscreenPlayPause = it.keyCode
+                        preferences.saveFullscreenPlayPause(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_seek_back),
+                    keyCode = fullscreenSeekBack,
+                    onValueChange = {
+                        fullscreenSeekBack = it.keyCode
+                        preferences.saveFullscreenSeekBack(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_seek_forward),
+                    keyCode = fullscreenSeekForward,
+                    onValueChange = {
+                        fullscreenSeekForward = it.keyCode
+                        preferences.saveFullscreenSeekForward(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_next),
+                    keyCode = fullscreenNext,
+                    onValueChange = {
+                        fullscreenNext = it.keyCode
+                        preferences.saveFullscreenNext(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_previous),
+                    keyCode = fullscreenPrevious,
+                    onValueChange = {
+                        fullscreenPrevious = it.keyCode
+                        preferences.saveFullscreenPrevious(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_random),
+                    keyCode = fullscreenRandom,
+                    onValueChange = {
+                        fullscreenRandom = it.keyCode
+                        preferences.saveFullscreenRandom(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_favorite),
+                    keyCode = fullscreenFavorite,
+                    onValueChange = {
+                        fullscreenFavorite = it.keyCode
+                        preferences.saveFullscreenFavorite(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_loop),
+                    keyCode = fullscreenLoop,
+                    onValueChange = {
+                        fullscreenLoop = it.keyCode
+                        preferences.saveFullscreenLoop(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_lyric),
+                    keyCode = fullscreenLyric,
+                    onValueChange = {
+                        fullscreenLyric = it.keyCode
+                        preferences.saveFullscreenLyric(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_add_to),
+                    keyCode = fullscreenAddTo,
+                    onValueChange = {
+                        fullscreenAddTo = it.keyCode
+                        preferences.saveFullscreenAddTo(it.keyCode)
+                    },
+                )
+                SettingsDivider()
+                ButtonSettingRow(
+                    title = stringResource(R.string.btn_menu),
+                    keyCode = fullscreenMenu,
+                    onValueChange = {
+                        fullscreenMenu = it.keyCode
+                        preferences.saveFullscreenMenu(it.keyCode)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ButtonSettingRow(
+    title: String,
+    keyCode: Int,
+    onValueChange: (AppEvents.CapturedButton) -> Unit,
+) {
+    var isListening by rememberSaveable { mutableStateOf(false) }
+
+    // Listen for key events when in listening mode
+    androidx.compose.runtime.DisposableEffect(isListening) {
+        if (!isListening) return@DisposableEffect onDispose {}
+
+        val observer: (AppEvents.CapturedButton) -> Unit = { event ->
+            onValueChange(event)
+            isListening = false
+        }
+
+        AppEvents.buttonPressed += observer
+
+        onDispose {
+            AppEvents.buttonPressed -= observer
+        }
+    }
+
+    BackHandler(enabled = isListening) { isListening = false }
+
+    if (isListening) {
+        Popup(
+            alignment = Alignment.Center,
+            properties = PopupProperties(focusable = false),
+            onDismissRequest = { isListening = false },
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.5f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { isListening = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier =
+                        Modifier
+                            .widthIn(max = 320.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            ),
+                ) {
+                    Column(modifier = Modifier.padding(24.dp)) {
+                        Text(
+                            text = title,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.press_button),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { isListening = false }) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val buttonLabel =
+        if (keyCode != 0) {
+            KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")
+        } else {
+            stringResource(R.string.btn_not_set)
+        }
+
+    SettingsNavigationRow(
+        title = title,
+        subtitle = buttonLabel,
+        icon = Icons.Rounded.Gamepad,
+        onClick = { isListening = true },
+    )
+}
+
+@Composable
 private fun PlaylistSettings(
     onImport: () -> Unit,
     onExport: () -> Unit,
@@ -1053,12 +1351,18 @@ private fun ScanSettingsRow(
     trackCount: Int,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(enabled = !scanning, onClick = onClick)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .settingsFocusHighlight(interactionSource, shape = RoundedCornerShape(0.dp))
+                .clickable(
+                    enabled = !scanning,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = onClick,
+                ).padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -1093,11 +1397,13 @@ private fun HideFolderRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .settingsFocusHighlight(interactionSource, shape = RoundedCornerShape(0.dp))
+                .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
                 .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1156,12 +1462,36 @@ private fun SettingsPage(content: @Composable () -> Unit) {
     }
 }
 
+// Draws a translucent background while a row is focused (D-pad/keyboard) or pressed. clickable()
+// only shows its ripple indication for press/hover, not for pure focus, which is why keyboard/
+// D-pad navigation previously highlighted almost nothing except the YouTube Music section (which
+// implements its own indicator). Pass the SAME interactionSource used by clickable()/focusable()
+// on the row so the states line up.
+@Composable
+private fun Modifier.settingsFocusHighlight(
+    interactionSource: MutableInteractionSource,
+    shape: Shape = RoundedCornerShape(16.dp),
+): Modifier {
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val alpha =
+        when {
+            isPressed -> 0.16f
+            isFocused -> 0.12f
+            else -> 0f
+        }
+    return this.background(MaterialTheme.colorScheme.onSurface.copy(alpha = alpha), shape)
+}
+
 @Composable
 private fun SettingsHeader(
     title: String,
     onBack: () -> Unit,
+    backFocusRequester: FocusRequester,
+    contentFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
+    val backInteractionSource = remember { MutableInteractionSource() }
     Row(
         modifier =
             modifier
@@ -1170,7 +1500,15 @@ private fun SettingsHeader(
                 .padding(start = 8.dp, top = 18.dp, end = 20.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) {
+        IconButton(
+            onClick = onBack,
+            interactionSource = backInteractionSource,
+            modifier =
+                Modifier
+                    .focusRequester(backFocusRequester)
+                    .focusProperties { down = contentFocusRequester }
+                    .settingsFocusHighlight(backInteractionSource, shape = CircleShape),
+        ) {
             Icon(
                 Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = stringResource(R.string.back),
@@ -1212,7 +1550,8 @@ private fun SettingsGroup(
             modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .focusGroup(),
         content = content,
     )
 }
@@ -1224,11 +1563,13 @@ private fun SettingsNavigationRow(
     icon: ImageVector,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .settingsFocusHighlight(interactionSource, shape = RoundedCornerShape(0.dp))
+                .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1258,11 +1599,17 @@ private fun SettingsSwitchRow(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(enabled = enabled) { onCheckedChange(!checked) }
+                .settingsFocusHighlight(interactionSource, shape = RoundedCornerShape(0.dp))
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                ) { onCheckedChange(!checked) }
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1290,12 +1637,19 @@ private fun SettingsValueRow(
     value: String,
     onClick: (() -> Unit)? = null,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .settingsFocusHighlight(interactionSource, shape = RoundedCornerShape(0.dp))
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
+                    } else {
+                        Modifier
+                    },
+                ).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1326,7 +1680,15 @@ private fun SliderSettingRow(
     steps: Int,
     onValueChange: (Float) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .settingsFocusHighlight(interactionSource, shape = RoundedCornerShape(0.dp))
+                .focusable(interactionSource = interactionSource)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1668,8 +2030,13 @@ private fun PillTab(
     text: String,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
-        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick),
+        modifier =
+            Modifier
+                .clip(CircleShape)
+                .settingsFocusHighlight(interactionSource, shape = CircleShape)
+                .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick),
         shape = CircleShape,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
     ) {
@@ -1689,3 +2056,46 @@ private fun rememberPreferences(): MusicPreferences {
 }
 
 private fun Long.toMegabytesLabel(): String = "%.1f MB".format(this / (1024f * 1024f))
+
+fun KeyEvent.toButtonName(): String? =
+    when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_CENTER -> "DPAD_OK"
+
+        KeyEvent.KEYCODE_ENTER -> "DPAD_OK"
+
+        KeyEvent.KEYCODE_NUMPAD_ENTER -> "DPAD_OK"
+
+        KeyEvent.KEYCODE_DPAD_LEFT -> "DPAD_LEFT"
+
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "DPAD_RIGHT"
+
+        KeyEvent.KEYCODE_DPAD_UP -> "DPAD_UP"
+
+        KeyEvent.KEYCODE_DPAD_DOWN -> "DPAD_DOWN"
+
+        KeyEvent.KEYCODE_1,
+        KeyEvent.KEYCODE_NUMPAD_1,
+        -> "NUM_1"
+
+        KeyEvent.KEYCODE_2,
+        KeyEvent.KEYCODE_NUMPAD_2,
+        -> "NUM_2"
+
+        KeyEvent.KEYCODE_3,
+        KeyEvent.KEYCODE_NUMPAD_3,
+        -> "NUM_3"
+
+        KeyEvent.KEYCODE_4,
+        KeyEvent.KEYCODE_NUMPAD_4,
+        -> "NUM_4"
+
+        KeyEvent.KEYCODE_5,
+        KeyEvent.KEYCODE_NUMPAD_5,
+        -> "NUM_5"
+
+        KeyEvent.KEYCODE_6,
+        KeyEvent.KEYCODE_NUMPAD_6,
+        -> "NUM_6"
+
+        else -> null
+    }

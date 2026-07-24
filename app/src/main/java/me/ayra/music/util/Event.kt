@@ -1,5 +1,6 @@
 package me.ayra.music.util
 
+import android.view.KeyEvent
 import me.ayra.music.ytm.YtmDownloadProgress
 import me.ayra.music.ytm.YtmPlaybackMetadata
 
@@ -27,7 +28,13 @@ class Event<T> {
 }
 
 object AppEvents {
+    data class CapturedButton(
+        val keyCode: Int,
+        val scanCode: Int,
+    )
+
     val youtubeAccountChanged = Event<Unit>()
     val ytmDownloadProgress = Event<YtmDownloadProgress>()
     val ytmPlaybackMetadata = Event<YtmPlaybackMetadata>()
+    val buttonPressed = Event<CapturedButton>()
 }

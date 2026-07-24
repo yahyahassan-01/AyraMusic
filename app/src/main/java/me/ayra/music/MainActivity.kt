@@ -1,6 +1,7 @@
 package me.ayra.music
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentName
@@ -20,6 +21,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -124,13 +126,22 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             val preferences = MusicPreferences(this)
             val themeMode = ThemeMode.entries.firstOrNull { it.name == preferences.loadThemeMode() } ?: ThemeMode.Auto
-            val isDarkTheme = when (themeMode) {
-                ThemeMode.Auto -> resources.configuration.uiMode and
-                    android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
-                    android.content.res.Configuration.UI_MODE_NIGHT_YES
-                ThemeMode.Light -> false
-                ThemeMode.Dark -> true
-            }
+            val isDarkTheme =
+                when (themeMode) {
+                    ThemeMode.Auto -> {
+                        resources.configuration.uiMode and
+                            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                            android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    }
+
+                    ThemeMode.Light -> {
+                        false
+                    }
+
+                    ThemeMode.Dark -> {
+                        true
+                    }
+                }
             window.statusBarColor = if (isDarkTheme) 0xFF121212.toInt() else 0xFFFFFFFF.toInt()
         }
         setContent {
@@ -172,6 +183,35 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeOpenPlayerIntent(intent)
+    }
+
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        AppEvents.buttonPressed(
+            AppEvents.CapturedButton(
+                keyCode = event.keyCode,
+                scanCode = event.scanCode,
+            ),
+        )
+        return super.dispatchKeyEvent(event)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onKeyDown(
+        keyCode: Int,
+        event: android.view.KeyEvent?,
+    ): Boolean {
+        // Fire event for settings screen to capture button
+        me.ayra.music.util.AppEvents
+            .buttonPressed(AppEvents.CapturedButton(event?.keyCode ?: return true, event.scanCode))
+
+        // Handle fullscreen player buttons if custom buttons are enabled
+        val preferences = MusicPreferences(this)
+        if (preferences.loadCustomButtonsEnabled()) {
+            // Handle button actions based on settings
+        }
+
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun consumeOpenPlayerIntent(intent: Intent?) {
