@@ -157,7 +157,8 @@
     <string name="full_file_access_required">Full file access required</string>
     <string name="full_file_access_required_subtitle">This VGM build needs full file access to scan game music folders. Without it, scanning cannot find those files.</string>
     <string name="favorite_empty">Favorite tracks, artists, folders, albums, and playlists will appear here.</string>
-    <string name="playlist_empty">Create playlists and they will appear here.</string>
+    <string name="playlist_empty">No playlists yet</string>
+    <string name="empty_state_subtitle">Create a playlist to start organizing your favorite tracks.</string>
     <string name="create_playlist">Create playlist</string>
     <string name="playlist_name">Playlist name</string>
     <string name="next">Next</string>

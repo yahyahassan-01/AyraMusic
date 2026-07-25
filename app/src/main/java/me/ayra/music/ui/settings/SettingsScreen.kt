@@ -144,7 +144,7 @@ private enum class SettingsCategory(
     LookAndFeel(R.string.look_and_feel),
     Player(R.string.player),
 
-    // TODO: Improve this
+    // TODO: Custom Buttons
     // CustomButtons(R.string.custom_buttons),
     Library(R.string.library),
     Playlist(R.string.playlist),
@@ -282,7 +282,7 @@ fun SettingsScreen(
                     PlayerSettings()
                 }
 
-                // TODO: Improve this
+                // TODO: Custom Buttons
                 // SettingsCategory.CustomButtons -> {
                 //     CustomButtonsSettings()
                 // }
@@ -385,13 +385,14 @@ private fun SettingsCategoryList(
                     icon = Icons.Rounded.PlayCircle,
                     onClick = { onCategorySelected(SettingsCategory.Player) },
                 )
-                SettingsDivider()
-                SettingsNavigationRow(
-                    title = stringResource(R.string.custom_buttons),
-                    subtitle = stringResource(R.string.custom_buttons_subtitle),
-                    icon = Icons.Rounded.Gamepad,
-                    onClick = { onCategorySelected(SettingsCategory.CustomButtons) },
-                )
+                // TODO: Custom buttons
+                // SettingsDivider()
+                // SettingsNavigationRow(
+                //     title = stringResource(R.string.custom_buttons),
+                //     subtitle = stringResource(R.string.custom_buttons_subtitle),
+                //     icon = Icons.Rounded.Gamepad,
+                //     onClick = { onCategorySelected(SettingsCategory.CustomButtons) },
+                // )
                 SettingsDivider()
                 SettingsNavigationRow(
                     title = stringResource(R.string.library),
