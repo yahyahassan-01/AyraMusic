@@ -183,6 +183,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.okhttp)
     implementation(libs.pipepipe.extractor)
+    implementation(libs.android.taglib)
     ksp(libs.androidx.room.compiler)
     add("debugVGMImplementation", project(":vgmstream-core"))
     add("debugVGMImplementation", project(":vgmstream-media3"))

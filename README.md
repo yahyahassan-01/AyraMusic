@@ -28,7 +28,6 @@
 - Built-in crossfade between tracks with configurable duration.
 - Playback speed control (0.5x - 2.0x).
 - Pause when volume is zero, stop on app close options.
-- Physical button support with customizable DPAD and media key mappings.
 
 ### 📚 Library Management
 - Automatically scans and organizes your music library.
@@ -58,14 +57,8 @@
 - Powerful search across songs, albums, and artists.
 - Search suggestions for quick access.
 
-### 📱 Navigation
-- Bottom navigation with My Music, YouTube, Library, and Search tabs.
-- Physical button support (DPAD, media keys, number keys) with customizable mappings.
-- DPAD navigation support for TV and remote control devices.
-
 ### ⚙️ Settings
 - Extensive customization options for playback, appearance, and library management.
-- Custom button mapping for physical controls.
 - Player display options including audio info toggle.
 - Folder hiding and sorting options.
 

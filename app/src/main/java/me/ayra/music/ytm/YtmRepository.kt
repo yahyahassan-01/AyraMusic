@@ -29,6 +29,13 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.security.MessageDigest
 
+data class AudioStream(
+    val itag: Int,
+    val mime: String,
+    val bitrate: Int,
+    val url: String,
+)
+
 class YtmRepository(
     context: Context,
 ) {
@@ -1714,8 +1721,9 @@ class YtmRepository(
     suspend fun resolveAudioUrlsForVideo(
         playerResponse: PlayerResponse,
         videoId: String,
-    ): List<String> {
+    ): List<AudioStream> {
         val formats = playerResponse.streamingData?.adaptiveFormats ?: return emptyList()
+        // TODO
         val extractedUrls =
             withContext(Dispatchers.IO) {
                 PipePipeStreamResolver.resolve(videoId)
@@ -1724,7 +1732,16 @@ class YtmRepository(
             formats
                 .filter(PlayerResponse.StreamingData.Format::isAudio)
                 .sortedByDescending { it.bitrate }
-                .mapNotNull { extractedUrls[it.itag] }
+                .map {
+                    extractedUrls[it.itag]?.let { url ->
+                        AudioStream(
+                            itag = it.itag,
+                            mime = it.mimeType,
+                            bitrate = it.bitrate,
+                            url = url,
+                        )
+                    }
+                }.mapNotNull { it }
         Log.d(TAG, "resolveAudioUrlsForVideo() merged ${resolvedByItag.size} PipePipe URLs by itag")
         return resolvedByItag
     }

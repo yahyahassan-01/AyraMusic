@@ -172,6 +172,7 @@ import me.ayra.music.ui.components.BouncyDropdownMenu
 import me.ayra.music.ui.components.BouncyDropdownMenuItem
 import me.ayra.music.util.AppEvents
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.ytm.AudioMetadata
 import me.ayra.music.ytm.YtmDownloadProgress
 import me.ayra.music.ytm.YtmDownloadService
 import me.ayra.music.ytm.YtmFeature
@@ -1109,7 +1110,15 @@ private fun ExpandedPlayerContent(
                 TextButton(
                     onClick = {
                         confirmDownload = false
-                        YtmDownloadService.startDownload(context, track)
+                        val metadata =
+                            AudioMetadata(
+                                title = track.title,
+                                artist = track.artist,
+                                album = track.album,
+                                albumArtist = track.artist,
+                            )
+                        val albumArtUrl = track.albumArtUri?.toString() ?: ""
+                        YtmDownloadService.startDownload(context, track, metadata, albumArtUrl)
                     },
                 ) {
                     Text(stringResource(R.string.download))

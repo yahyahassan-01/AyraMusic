@@ -3,6 +3,7 @@ package me.ayra.music.ytm
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -12,12 +13,12 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
-import me.ayra.music.util.AppEvents
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import me.ayra.music.util.AppEvents
+import java.io.IOException
 
 object YtmStreamExtractor {
     private const val TAG = "YtmStreamExtractor"
@@ -28,7 +29,7 @@ object YtmStreamExtractor {
         appContext = context.applicationContext
     }
 
-    fun resolveAudioUrls(videoId: String): List<String> {
+    fun resolveAudioUrls(videoId: String): List<AudioStream> {
         val ctx = appContext ?: return emptyList()
         val cookie = YtmAccountRepository(ctx).getSelectedAccount()?.cookie.orEmpty()
         return resolveAudioUrls(videoId, cookie)
@@ -37,7 +38,7 @@ object YtmStreamExtractor {
     fun resolveAudioUrls(
         videoId: String,
         cookie: String,
-    ): List<String> =
+    ): List<AudioStream> =
         synchronized(lock) {
             val ctx = appContext
             if (ctx == null) {
@@ -64,15 +65,20 @@ object YtmStreamExtractor {
                         ),
                     )
                 }
-                val urls = runBlocking {
-                    repo.resolveAudioUrlsForVideo(playerResponse, videoId)
-                }
+                val urls =
+                    runBlocking {
+                        repo.resolveAudioUrlsForVideo(playerResponse, videoId)
+                    }
                 Log.d(TAG, "resolveAudioUrls() videoId=$videoId found ${urls.size} URLs")
 
                 // Report playback history if enabled
                 val prefs = ctx.getSharedPreferences("ytm_prefs", android.content.Context.MODE_PRIVATE)
                 if (prefs.getBoolean("ytm_send_history_feedback", true) && cookie.isNotBlank()) {
-                    val durationMs = playerResponse.videoDetails?.lengthSeconds?.toLongOrNull()?.times(1000L) ?: 0L
+                    val durationMs =
+                        playerResponse.videoDetails
+                            ?.lengthSeconds
+                            ?.toLongOrNull()
+                            ?.times(1000L) ?: 0L
                     CoroutineScope(Dispatchers.IO).launch {
                         repo.reportPlaybackHistory(videoId, cookie, durationMs, playerResponse.playbackTracking)
                     }
@@ -105,14 +111,15 @@ fun createYtmMediaSourceFactory(context: Context): MediaSource.Factory {
                 val urls =
                     YtmStreamExtractor
                         .resolveAudioUrls(videoId, cookie)
-                        .takeIf(List<String>::isNotEmpty)
+                        .takeIf(List<AudioStream>::isNotEmpty)
                         ?: throw IOException("Unable to resolve YouTube Music stream for $videoId")
                 Log.d("YtmStreamExtractor", "resolved ${urls.size} URLs for $videoId")
-                dataSpec.withUri(Uri.parse(urls.first()))
+                dataSpec.withUri(urls.first().url.toUri())
             }
         }
     val cacheFactory =
-        CacheDataSource.Factory()
+        CacheDataSource
+            .Factory()
             .setCache(YtmStreamCache.get(appContext))
             .setUpstreamDataSourceFactory(RetryingDataSource.Factory(resolving, base))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
@@ -156,7 +163,8 @@ private class RetryingDataSource(
         failedUrl: String,
     ): Long {
         val urls =
-            YtmStreamExtractor.resolveAudioUrls(videoId)
+            YtmStreamExtractor
+                .resolveAudioUrls(videoId)
                 .drop(1)
         if (urls.isEmpty()) throw IOException("No alternative URLs for $failedUrl")
 
@@ -164,7 +172,7 @@ private class RetryingDataSource(
         for (url in urls) {
             try {
                 currentSource = baseFactory.createDataSource()
-                return currentSource.open(DataSpec(Uri.parse(url)))
+                return currentSource.open(DataSpec(url.url.toUri()))
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
                 lastException = e
                 if (e.responseCode == 403) continue
