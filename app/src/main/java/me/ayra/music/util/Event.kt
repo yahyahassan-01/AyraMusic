@@ -37,4 +37,5 @@ object AppEvents {
     val ytmDownloadProgress = Event<YtmDownloadProgress>()
     val ytmPlaybackMetadata = Event<YtmPlaybackMetadata>()
     val buttonPressed = Event<CapturedButton>()
+    val rescanLibrary = Event<Unit>()
 }

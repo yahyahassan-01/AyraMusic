@@ -31,6 +31,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 data class YtmDownloadProgress(
     val videoId: String,
@@ -70,11 +71,16 @@ enum class TagField(
     BPM("BPM"),
 }
 
+private data class DownloadTask(
+    val job: Job,
+    val call: okhttp3.Call?,
+    val cacheFile: File?,
+)
+
 class YtmDownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient()
-    private val jobs = mutableMapOf<String, Job>()
-    private val cancelledDownloads = mutableSetOf<String>()
+    private val downloads = ConcurrentHashMap<String, DownloadTask>()
 
     companion object {
         private const val TAG = "YtmDownloadService"
@@ -167,7 +173,7 @@ class YtmDownloadService : Service() {
                 val videoId = intent.getStringExtra(EXTRA_VIDEO_ID).orEmpty()
                 val metadata = intent.getParcelableExtra<Parcelable>(EXTRA_METADATA) as? AudioMetadata
                 val albumArtUrl = intent.getStringExtra(EXTRA_ALBUM_ART_URL).orEmpty()
-                if (videoId.isNotBlank() && metadata != null && jobs[videoId]?.isActive != true) {
+                if (videoId.isNotBlank() && metadata != null && downloads[videoId]?.job?.isActive != true) {
                     startDownload(videoId, metadata, albumArtUrl)
                 }
             }
@@ -179,7 +185,11 @@ class YtmDownloadService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        jobs.clear()
+        downloads.values.forEach { task ->
+            task.call?.cancel()
+            task.cacheFile?.delete()
+        }
+        downloads.clear()
         super.onDestroy()
     }
 
@@ -193,18 +203,20 @@ class YtmDownloadService : Service() {
         val initial = YtmDownloadProgress(videoId = videoId, title = title)
         AppEvents.ytmDownloadProgress(initial)
         startForeground(notificationId, notification(initial, indeterminate = true))
-        jobs[videoId] =
+
+        // Create a placeholder DownloadTask so cancelDownload can find it
+        downloads[videoId] = DownloadTask(job = Job(), call = null, cacheFile = null)
+
+        val job =
             scope.launch {
+                var cacheFile: File? = null
                 try {
                     val streamUrls = YtmStreamExtractor.resolveAudioUrls(videoId)
 
                     // Step 1: Resolve stream
                     val stream =
                         streamUrls
-                            .map {
-                                println(it)
-                                it
-                            }.firstOrNull {
+                            .firstOrNull {
                                 it.mime.contains("audio/mp4")
                             } ?: error("No stream url found, try again later")
 
@@ -213,7 +225,7 @@ class YtmDownloadService : Service() {
                     val displayName = "${safeFileName(title)}.$extension"
 
                     // Step 2: Download audio to cache
-                    val cacheFile = downloadToCache(videoId, stream.url, displayName, title, notificationId)
+                    cacheFile = downloadToCache(videoId, stream.url, displayName, title, notificationId)
 
                     // Step 3: Download thumbnail
                     var thumbnailFile: File? = null
@@ -228,22 +240,30 @@ class YtmDownloadService : Service() {
                     val finalFile = moveToDownloads(cacheFile, displayName, metadata)
                     scanMediaStore(finalFile)
 
+                    // Step 6: Rescan library to pick up the new file
+                    AppEvents.rescanLibrary(Unit)
+
                     publish(notificationId, YtmDownloadProgress(videoId, title, state = YtmDownloadProgress.State.Completed))
                 } catch (error: Exception) {
                     val state =
-                        if (error is CancellationException || videoId in cancelledDownloads) {
+                        if (error is CancellationException) {
                             YtmDownloadProgress.State.Cancelled
                         } else {
                             YtmDownloadProgress.State.Failed
                         }
                     error.message?.let { Log.e(TAG, it) }
                     publish(notificationId, YtmDownloadProgress(videoId, title, state = state, error = error.message))
+                } finally {
+                    downloads.remove(videoId)
+                    cacheFile?.delete()
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    if (downloads.isEmpty()) stopSelf()
                 }
-                jobs.remove(videoId)
-                cancelledDownloads.remove(videoId)
-                stopForeground(STOP_FOREGROUND_DETACH)
-                if (jobs.isEmpty()) stopSelf()
             }
+        // Update the DownloadTask with the actual job
+        downloads[videoId]?.let { task ->
+            downloads[videoId] = task.copy(job = job)
+        }
     }
 
     private fun downloadToCache(
@@ -259,7 +279,12 @@ class YtmDownloadService : Service() {
                 .url(url)
                 .header("User-Agent", YtmRepository.USER_AGENT)
                 .build()
-        client.newCall(request).execute().use { response ->
+        val call = client.newCall(request)
+        // Update the DownloadTask with the call
+        downloads[videoId]?.let { task ->
+            downloads[videoId] = task.copy(call = call)
+        }
+        call.execute().use { response ->
             if (!response.isSuccessful) error("HTTP ${response.code}")
             val body = response.body
             val total = body.contentLength()
@@ -427,11 +452,17 @@ class YtmDownloadService : Service() {
     }
 
     private fun cancelDownload(videoId: String) {
-        cancelledDownloads += videoId
-        jobs.remove(videoId)?.cancel()
+        downloads.remove(videoId)?.let { task ->
+            task.call?.cancel()
+            task.job.cancel()
+            task.cacheFile?.delete()
+        }
         AppEvents.ytmDownloadProgress(YtmDownloadProgress(videoId = videoId, title = "", state = YtmDownloadProgress.State.Cancelled))
+        // Dismiss the notification
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.cancel(notificationId(videoId))
         stopForeground(STOP_FOREGROUND_DETACH)
-        if (jobs.isEmpty()) stopSelf()
+        if (downloads.isEmpty()) stopSelf()
     }
 
     private fun publish(

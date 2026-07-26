@@ -405,9 +405,16 @@ class MusicViewModel(
     private val _playerState = MutableStateFlow(PlayerState())
     val playerState: StateFlow<PlayerState> = _playerState.asStateFlow()
 
+    private val rescanLibraryObserver: (Unit) -> Unit = {
+        viewModelScope.launch(Dispatchers.Main) {
+            loadLibrary(_library.value.permissionGranted)
+        }
+    }
+
     init {
         preferences.registerSettingsListener(settingsListener)
         AppEvents.ytmPlaybackMetadata += ytmMetadataObserver
+        AppEvents.rescanLibrary += rescanLibraryObserver
         connectController(application)
         viewModelScope.launch {
             while (true) {
@@ -1080,6 +1087,7 @@ class MusicViewModel(
     override fun onCleared() {
         preferences.unregisterSettingsListener(settingsListener)
         AppEvents.ytmPlaybackMetadata -= ytmMetadataObserver
+        AppEvents.rescanLibrary -= rescanLibraryObserver
         controller?.release()
         controller = null
         controllerFuture?.let(MediaController::releaseFuture)

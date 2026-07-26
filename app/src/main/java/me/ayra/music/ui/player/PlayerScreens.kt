@@ -1161,7 +1161,10 @@ private fun ExpandedPlayerContent(
             },
             dismissButton = {
                 if (progressState.state == YtmDownloadProgress.State.Running && ytmVideoId != null) {
-                    TextButton(onClick = { YtmDownloadService.cancel(context, ytmVideoId) }) {
+                    TextButton(onClick = {
+                        YtmDownloadService.cancel(context, ytmVideoId)
+                        showDownloadProgress = false
+                    }) {
                         Text(stringResource(R.string.cancel))
                     }
                 }
