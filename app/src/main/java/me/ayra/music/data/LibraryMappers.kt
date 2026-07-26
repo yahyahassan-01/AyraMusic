@@ -1,6 +1,7 @@
 package me.ayra.music.data
 
 import android.net.Uri
+import androidx.core.net.toUri
 import me.ayra.music.AudioInfo
 import me.ayra.music.Track
 
@@ -55,7 +56,7 @@ fun TrackEntity.toTrack(audioInfo: AudioInfo? = null): Track =
         artist = artist,
         album = album,
         durationMs = durationMs,
-        uri = Uri.parse(uriString),
+        uri = uriString.toUri(),
         albumId = albumId,
         folder = folder,
         trackNumber = trackNumber,
@@ -63,6 +64,7 @@ fun TrackEntity.toTrack(audioInfo: AudioInfo? = null): Track =
         year = year,
         dateAddedMs = dateAddedMs,
         audioInfo = audioInfo,
+        path = path,
     )
 
 fun ScannedTrack.toEntity(): TrackEntity =
@@ -83,6 +85,7 @@ fun ScannedTrack.toEntity(): TrackEntity =
         source = source,
         lastModifiedMs = lastModifiedMs,
         sizeBytes = sizeBytes,
+        path = track.path ?: "",
     )
 
 fun TrackEntity.toVgmMetadata(): VgmMetadataEntity =
@@ -97,7 +100,10 @@ fun TrackEntity.toVgmMetadata(): VgmMetadataEntity =
         folder = folder,
     )
 
-fun VgmMetadataEntity.toEntity(uriString: String, trackId: Long): TrackEntity =
+fun VgmMetadataEntity.toEntity(
+    uriString: String,
+    trackId: Long,
+): TrackEntity =
     TrackEntity(
         cacheKey = path,
         trackId = trackId,
@@ -115,6 +121,7 @@ fun VgmMetadataEntity.toEntity(uriString: String, trackId: Long): TrackEntity =
         source = LibrarySource.Vgm,
         lastModifiedMs = lastModifiedMs,
         sizeBytes = sizeBytes,
+        path = path,
     )
 
 fun AudioInfoEntity.toAudioInfo(): AudioInfo =

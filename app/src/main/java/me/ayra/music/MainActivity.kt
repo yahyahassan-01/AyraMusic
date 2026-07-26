@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -243,11 +244,12 @@ data class Track(
     val dateAddedMs: Long = 0L,
     val audioInfo: AudioInfo? = null,
     val artworkUri: Uri? = null,
+    val path: String? = null,
 ) {
     val albumArtUri: Uri?
         get() =
             artworkUri ?: albumId.takeIf { it != 0L }?.let {
-                ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), it)
+                ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), it)
             }
 }
 
@@ -939,6 +941,7 @@ class MusicViewModel(
     }
 
     fun importPlaylist(uri: Uri) {
+        Log.d("Import", "Importing playlist from $uri")
         viewModelScope.launch {
             val imported =
                 withContext(Dispatchers.IO) {
@@ -951,10 +954,15 @@ class MusicViewModel(
                             }.orEmpty()
                     parseImportedPlaylists(uri, text, _library.value.allTracks.ifEmpty { _library.value.tracks })
                 }
-            if (imported.isEmpty()) return@launch
+            Log.d("Import", "Parsed: $imported")
+            if (imported.isEmpty()) {
+                Log.d("Import", "Imported is empty, exit")
+                return@launch
+            }
             imported.forEach { playlist ->
                 if (playlist.tracks.isNotEmpty()) {
                     libraryScanner.createPlaylist(playlist.name, playlist.tracks)
+                    Log.d("Import", "Playlist created ${playlist.name} and added ${playlist.tracks.size} tracks")
                 }
             }
             val visibleTracks = _library.value.tracks
@@ -1178,10 +1186,29 @@ private fun parseImportedPlaylists(
             ?.substringAfterLast('/')
             ?.substringBeforeLast('.')
             ?.ifBlank { null } ?: "Imported playlist"
-    return if (text.trimStart().startsWith("{")) {
-        parseAmsPlaylists(text, name, libraryTracks)
-    } else {
-        listOf(ImportedPlaylist(name, resolvePlaylistEntries(text.readM3uEntries(), libraryTracks)))
+
+    if (text.startsWith("#EXTM3U")) {
+        Log.d("Import", "EXTM3U detected")
+        return listOf(ImportedPlaylist(name, resolvePlaylistEntries(text.readM3uEntries(), emptyMap(), libraryTracks)))
+    }
+
+    val root = JSONObject(text)
+    Log.d("Import", "JSON is $root")
+    return when {
+        root.has("members") -> {
+            Log.d("Import", "Samsung music playlist detected")
+            parseSamsungPlaylist(text, name, libraryTracks)
+        }
+
+        root.has("playlists") -> {
+            Log.d("Import", "Ayra music playlist detected")
+            parseAmsPlaylists(text, name, libraryTracks)
+        }
+
+        else -> {
+            Log.d("Import", "Not detected any supported playlist file")
+            listOf()
+        }
     }
 }
 
@@ -1217,9 +1244,47 @@ private fun JSONObject.toImportedPlaylist(
         }
     return ImportedPlaylist(
         name = optString("name").ifBlank { fallbackName },
-        tracks = resolvePlaylistEntries(references, libraryTracks),
+        tracks = resolvePlaylistEntries(references, emptyMap(), libraryTracks),
     )
 }
+
+private fun parseSamsungPlaylist(
+    text: String,
+    fallbackName: String,
+    libraryTracks: List<Track>,
+): List<ImportedPlaylist> =
+    runCatching {
+        val root = JSONObject(text)
+
+        val members =
+            root.optJSONArray("members")
+                ?: return emptyList()
+        Log.d("Import", "s members $members")
+
+        // Extract entries with title info for title-based matching
+        val entriesWithTitles =
+            (0 until members.length())
+                .mapNotNull { index ->
+                    members.optJSONObject(index)
+                }.sortedBy {
+                    it.optInt("order", Int.MAX_VALUE)
+                }.mapNotNull { member ->
+                    val path = member.optString("info").takeIf(String::isNotBlank)
+                    val title = member.optString("title").takeIf(String::isNotBlank)
+                    if (path != null) Pair(path, title) else null
+                }
+        Log.d("Import", "s entriesWithTitles $entriesWithTitles")
+
+        val entries = entriesWithTitles.map { it.first }
+        Log.d("Import", "s entries $entries")
+
+        listOf(
+            ImportedPlaylist(
+                name = root.optString("name").ifBlank { fallbackName },
+                tracks = resolvePlaylistEntries(entries, entriesWithTitles.associate { it.first to (it.second ?: "") }, libraryTracks),
+            ),
+        )
+    }.getOrDefault(emptyList())
 
 private fun String.readM3uEntries(): List<String> =
     lineSequence()
@@ -1229,18 +1294,54 @@ private fun String.readM3uEntries(): List<String> =
 
 private fun resolvePlaylistEntries(
     entries: List<String>,
+    titlesByPath: Map<String, String> = emptyMap(),
     libraryTracks: List<Track>,
 ): List<Track> {
+    Log.d("Import", "libraryTracks size=${libraryTracks.size}")
+
+    libraryTracks.take(10).forEach {
+        Log.d("Import", "track=${it.title}")
+        Log.d("Import", "path=${it.path}")
+    }
+
     val byUri = libraryTracks.associateBy { it.uri.toString() }
-    val byPath = libraryTracks.mapNotNull { track -> track.uri.path?.let { it to track } }.toMap()
-    val byName = libraryTracks.associateBy { it.title.lowercase(Locale.ROOT) }
+    val byPath =
+        libraryTracks.associateBy {
+            it.path
+                ?.replace('\\', '/')
+                ?.lowercase(Locale.ROOT)
+        }
+    byPath.keys.take(20).forEach {
+        Log.d("Import", "library = $it")
+    }
+
+    // Also index by URI path for content:// URIs
+    val byUriPath =
+        libraryTracks.associateBy {
+            it.uri.path
+                ?.replace('\\', '/')
+                ?.lowercase(Locale.ROOT)
+        }
+
+    // Also index by title for title-based matching
+    val byTitle =
+        libraryTracks.associateBy {
+            it.title.lowercase(Locale.ROOT)
+        }
+
     return entries
         .mapNotNull { raw ->
-            val normalized = raw.replace('\\', '/')
+            val normalized =
+                raw
+                    .replace('\\', '/')
+                    .lowercase(Locale.ROOT)
+            Log.d("Import", "lookup=$normalized")
+
             byUri[raw]
                 ?: byPath[normalized]
-                ?: libraryTracks.firstOrNull { it.uri.path?.replace('\\', '/') == normalized }
-                ?: byName[File(normalized).nameWithoutExtension.lowercase(Locale.ROOT)]
+                ?: byUriPath[normalized]
+                ?: titlesByPath[normalized]?.let { title -> byTitle[title.lowercase(Locale.ROOT)] }
+                ?: byTitle[File(normalized).nameWithoutExtension]
         }.distinctBy { it.id }
 }
 
@@ -1663,6 +1764,8 @@ class MediaStoreScanner(
                 val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val dateModifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
                 val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+                val displayNameColumn =
+                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                 val relativePathColumn =
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -1671,40 +1774,88 @@ class MediaStoreScanner(
                         cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                     }
 
+                val batch = mutableListOf<ScannedTrack>()
+
                 while (cursor.moveToNext()) {
+                    val relative =
+                        cursor.getStringOrNull(relativePathColumn).orEmpty()
+
+                    val displayName =
+                        cursor.getStringOrNull(displayNameColumn).orEmpty()
+
+                    @Suppress("DEPRECATION")
+                    val fullPath =
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            // Build the full path from RELATIVE_PATH + DISPLAY_NAME
+                            // If RELATIVE_PATH is null, try to use DATA column as fallback
+                            val relPath =
+                                relative.ifBlank {
+                                    cursor
+                                        .getStringOrNull(
+                                            cursor.getColumnIndex(MediaStore.Audio.Media.DATA),
+                                        ).orEmpty()
+                                }
+                            "/storage/emulated/0/${relPath.trimEnd('/')}/$displayName"
+                        } else {
+                            cursor.getStringOrNull(relativePathColumn)
+                        }?.normalizePath()
+
                     val id = cursor.getLong(idColumn)
                     val uri = ContentUris.withAppendedId(collection, id)
                     val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Unknown title"
                     val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Unknown artist"
                     val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Unknown album"
-                    val folder = cursor.getStringOrNull(relativePathColumn)?.trimEnd('/') ?: "Music"
+                    val folder =
+                        relative
+                            .trimEnd('/')
+                            .ifBlank { "Music" }
                     val trackMetadata = cursor.getInt(trackNumberColumn).toTrackMetadata()
+                    val track =
+                        Track(
+                            id = id,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            durationMs = cursor.getLong(durationColumn).coerceAtLeast(0L),
+                            uri = uri,
+                            albumId = cursor.getLong(albumIdColumn),
+                            folder = folder,
+                            trackNumber = trackMetadata.trackNumber,
+                            discNumber = trackMetadata.discNumber,
+                            year = cursor.getInt(yearColumn).takeIf { it > 0 } ?: 0,
+                            dateAddedMs = cursor.getLong(dateAddedColumn).coerceAtLeast(0L) * 1_000L,
+                            path = fullPath,
+                        )
+                    Log.d("TRACK", "1=${track.path}")
+
                     val rawTrack =
                         ScannedTrack(
-                            track =
-                                Track(
-                                    id = id,
-                                    title = title,
-                                    artist = artist,
-                                    album = album,
-                                    durationMs = cursor.getLong(durationColumn).coerceAtLeast(0L),
-                                    uri = uri,
-                                    albumId = cursor.getLong(albumIdColumn),
-                                    folder = folder,
-                                    trackNumber = trackMetadata.trackNumber,
-                                    discNumber = trackMetadata.discNumber,
-                                    year = cursor.getInt(yearColumn).takeIf { it > 0 } ?: 0,
-                                    dateAddedMs = cursor.getLong(dateAddedColumn).coerceAtLeast(0L) * 1_000L,
-                                ),
-                            cacheKey = uri.toString(),
+                            track = track,
+                            cacheKey = fullPath ?: uri.toString(),
                             source = LibrarySource.MediaStore,
                             lastModifiedMs = cursor.getLong(dateModifiedColumn).coerceAtLeast(0L) * 1_000L,
                             sizeBytes = cursor.getLong(sizeColumn).coerceAtLeast(0L),
                         )
-                    scanned += listOf(rawTrack).reuseUnchangedCache(dao).first()
+
+                    Log.d("TRACK", "2=${rawTrack.track.path}")
+                    Log.d("SCAN", "fullPath=$fullPath")
+                    batch += rawTrack
+
+                    if (batch.size >= 100) {
+                        val resolved = batch.reuseUnchangedCache(dao)
+                        scanned += resolved
+                        onPartial(scanned.toList())
+                        batch.clear()
+                    }
+                }
+
+                if (batch.isNotEmpty()) {
+                    val resolved = batch.reuseUnchangedCache(dao)
+                    scanned += resolved
                     onPartial(scanned.toList())
                 }
             }
+        Log.d("TRACK", "3=${scanned.first().track.path}")
         return scanned
     }
 
@@ -1714,6 +1865,8 @@ class MediaStoreScanner(
         val cachedAudioInfo = dao.loadAudioInfo(cached.values.map { it.trackId }).associate { it.trackId to it.toAudioInfo() }
         return map { scanned ->
             val cachedTrack = cached[scanned.cacheKey]
+            Log.d("CACHE", "raw=${scanned.track.path}")
+            Log.d("CACHE", "cached=${cachedTrack?.path}")
             if (
                 cachedTrack != null &&
                 cachedTrack.lastModifiedMs == scanned.lastModifiedMs &&
@@ -1730,6 +1883,11 @@ class MediaStoreScanner(
             }
         }
     }
+
+    private fun String.normalizePath() =
+        replace('\\', '/')
+            .replace(Regex("/+"), "/")
+            .lowercase(Locale.ROOT)
 }
 
 private fun List<Track>.filterVisible(hiddenFolders: Set<String>): List<Track> {

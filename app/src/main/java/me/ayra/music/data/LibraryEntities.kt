@@ -44,6 +44,8 @@ data class TrackEntity(
     val lastModifiedMs: Long,
     @ColumnInfo(name = "size_bytes")
     val sizeBytes: Long,
+    @ColumnInfo(name = "path")
+    val path: String,
 )
 
 @Entity(
