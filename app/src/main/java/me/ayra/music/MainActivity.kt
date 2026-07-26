@@ -2398,7 +2398,7 @@ fun MusicApp(
                         } else {
                             run {
                                 val density = LocalDensity.current
-                                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+                                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 8.dp }
                             }
                         },
                 )
