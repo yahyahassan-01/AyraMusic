@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.media.AudioManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -1272,7 +1273,6 @@ private fun parseSamsungPlaylist(
         val members =
             root.optJSONArray("members")
                 ?: return emptyList()
-        Log.d("Import", "s members $members")
 
         // Extract entries with title info for title-based matching
         val entriesWithTitles =
@@ -1286,10 +1286,8 @@ private fun parseSamsungPlaylist(
                     val title = member.optString("title").takeIf(String::isNotBlank)
                     if (path != null) Pair(path, title) else null
                 }
-        Log.d("Import", "s entriesWithTitles $entriesWithTitles")
 
         val entries = entriesWithTitles.map { it.first }
-        Log.d("Import", "s entries $entries")
 
         listOf(
             ImportedPlaylist(
@@ -1312,7 +1310,7 @@ private fun resolvePlaylistEntries(
 ): List<Track> {
     Log.d("Import", "libraryTracks size=${libraryTracks.size}")
 
-    libraryTracks.take(10).forEach {
+    libraryTracks.reversed().take(10).forEach {
         Log.d("Import", "track=${it.title}")
         Log.d("Import", "path=${it.path}")
     }
@@ -1341,13 +1339,8 @@ private fun resolvePlaylistEntries(
 
     return entries
         .mapNotNull { raw ->
-            val normalized =
-                raw
-                    .replace('\\', '/')
-                    .lowercase(Locale.ROOT)
+            val normalized = normalizePlaylistPath(raw)
             Log.d("Import", "lookup=$normalized")
-            Log.d("Import", "byPath $byPath")
-            Log.d("Import", "byUriPath $byUriPath")
 
             byUri[raw]
                 ?: byPath[normalized]
@@ -1355,6 +1348,36 @@ private fun resolvePlaylistEntries(
                 ?: titlesByPath[normalized]?.let { title -> byTitle[title.lowercase(Locale.ROOT)] }
                 ?: byTitle[File(normalized).nameWithoutExtension]
         }.distinctBy { it.id }
+}
+
+private fun normalizePlaylistPath(path: String): String {
+    var p = path.replace('\\', '/').lowercase(Locale.ROOT)
+
+    while (p.startsWith("../")) {
+        p = p.removePrefix("../")
+    }
+
+    p = p.removePrefix("./")
+
+    p = p.removePrefix("file://")
+
+    if (p.startsWith("content://")) {
+        return p
+    }
+
+    if (p.startsWith("/storage/")) {
+        return p
+    }
+
+    if (Regex("^[a-z0-9]{4}-[a-z0-9]{4}/").containsMatchIn(p)) {
+        return "/storage/$p"
+    }
+
+    if (p.startsWith("music/")) {
+        return "/storage/emulated/0/$p"
+    }
+
+    return "/storage/emulated/0/$p"
 }
 
 private fun exportCustomPlaylists(playlists: List<PlaylistGroup>): String {
@@ -1752,6 +1775,7 @@ class MediaStoreScanner(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Audio.Media.RELATIVE_PATH)
                 @Suppress("DEPRECATION")
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) add(MediaStore.Audio.Media.DATA)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.MediaColumns.VOLUME_NAME)
             }.toTypedArray()
 
         val scanned = mutableListOf<ScannedTrack>()
@@ -1793,22 +1817,7 @@ class MediaStoreScanner(
                     val displayName =
                         cursor.getStringOrNull(displayNameColumn).orEmpty()
 
-                    @Suppress("DEPRECATION")
-                    val fullPath =
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            // Build the full path from RELATIVE_PATH + DISPLAY_NAME
-                            // If RELATIVE_PATH is null, try to use DATA column as fallback
-                            val relPath =
-                                relative.ifBlank {
-                                    cursor
-                                        .getStringOrNull(
-                                            cursor.getColumnIndex(MediaStore.Audio.Media.DATA),
-                                        ).orEmpty()
-                                }
-                            "/storage/emulated/0/${relPath.trimEnd('/')}/$displayName"
-                        } else {
-                            cursor.getStringOrNull(relativePathColumn)
-                        }?.normalizePath()
+                    val fullPath = cursor.resolvePath(relative, displayName)
 
                     val id = cursor.getLong(idColumn)
                     val uri = ContentUris.withAppendedId(collection, id)
@@ -1836,7 +1845,6 @@ class MediaStoreScanner(
                             dateAddedMs = cursor.getLong(dateAddedColumn).coerceAtLeast(0L) * 1_000L,
                             path = fullPath,
                         )
-                    Log.d("TRACK", "1=${track.path}")
 
                     val rawTrack =
                         ScannedTrack(
@@ -1847,8 +1855,6 @@ class MediaStoreScanner(
                             sizeBytes = cursor.getLong(sizeColumn).coerceAtLeast(0L),
                         )
 
-                    Log.d("TRACK", "2=${rawTrack.track.path}")
-                    Log.d("SCAN", "fullPath=$fullPath")
                     batch += rawTrack
 
                     if (batch.size >= 100) {
@@ -1865,7 +1871,6 @@ class MediaStoreScanner(
                     onPartial(scanned.toList())
                 }
             }
-        Log.d("TRACK", "3=${scanned.first().track.path}")
         return scanned
     }
 
@@ -1875,8 +1880,6 @@ class MediaStoreScanner(
         val cachedAudioInfo = dao.loadAudioInfo(cached.values.map { it.trackId }).associate { it.trackId to it.toAudioInfo() }
         return map { scanned ->
             val cachedTrack = cached[scanned.cacheKey]
-            Log.d("CACHE", "raw=${scanned.track.path}")
-            Log.d("CACHE", "cached=${cachedTrack?.path}")
             if (
                 cachedTrack != null &&
                 cachedTrack.lastModifiedMs == scanned.lastModifiedMs &&
@@ -1886,12 +1889,57 @@ class MediaStoreScanner(
                 cachedTrack.dateAddedMs == scanned.track.dateAddedMs
             ) {
                 val audioInfo = cachedAudioInfo[cachedTrack.trackId]
-                scanned.copy(track = cachedTrack.toTrack(audioInfo), audioInfo = audioInfo)
+                val copied = scanned.track.copy(audioInfo = audioInfo)
+                println("before=${scanned.track.path}")
+                println("after=${copied.path}")
+                scanned.copy(track = copied, audioInfo = audioInfo)
             } else {
                 val audioInfo = context.extractAudioInfo(scanned.track, scanned.source)
-                scanned.copy(track = scanned.track.copy(audioInfo = audioInfo), audioInfo = audioInfo)
+                val copied = scanned.track.copy(audioInfo = audioInfo)
+                scanned.copy(track = copied, audioInfo = audioInfo)
             }
         }
+    }
+
+    private fun Cursor.resolvePath(
+        relative: String,
+        displayName: String,
+    ): String? {
+        val dataIndex = getColumnIndex(MediaStore.Audio.Media.DATA)
+
+        if (dataIndex >= 0) {
+            getString(dataIndex)
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    Log.d("SCAN", "DATA=$it")
+                    return it.normalizePath()
+                }
+        }
+
+        if (Build.VERSION.SDK_INT >= 29) {
+            val volume =
+                getString(
+                    getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME),
+                )
+
+            Log.d("SCAN", "VOLUME=$volume")
+
+            val root =
+                if (volume == MediaStore.VOLUME_EXTERNAL_PRIMARY) {
+                    "/storage/emulated/0"
+                } else {
+                    "/storage/$volume"
+                }
+
+            Log.d(
+                "SCAN",
+                "volume=$root relative=$relative full=${"$root/${relative.trimEnd('/')}/$displayName"}",
+            )
+            return "$root/${relative.trimEnd('/')}/$displayName"
+                .normalizePath()
+        }
+
+        return null
     }
 
     private fun String.normalizePath() =

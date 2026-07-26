@@ -143,6 +143,8 @@
     <string name="playlist_layout">Tata letak playlist</string>
     <string name="import_playlist">Impor</string>
     <string name="import_playlist_subtitle">Impor file playlist m3u, m3u8, atau JSON</string>
+    <string name="import_success">Playlist berhasil diimpor</string>
+    <string name="import_failed">Gagal mengimpor playlist</string>
     <string name="export_playlist">Ekspor</string>
     <string name="export_playlist_subtitle">Ekspor playlist kustom sebagai file JSON</string>
     <string name="track">Lagu</string>
