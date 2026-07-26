@@ -22,6 +22,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -72,8 +73,11 @@ import coil3.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -481,6 +485,9 @@ class MusicViewModel(
                 )
             }
     }
+
+    private val _importResult = MutableSharedFlow<Boolean>()
+    val importResult: SharedFlow<Boolean> = _importResult.asSharedFlow()
 
     fun loadLibrary(permissionGranted: Boolean) {
         _library.update {
@@ -943,32 +950,38 @@ class MusicViewModel(
     fun importPlaylist(uri: Uri) {
         Log.d("Import", "Importing playlist from $uri")
         viewModelScope.launch {
-            val imported =
-                withContext(Dispatchers.IO) {
-                    val app = getApplication<Application>()
-                    val text =
-                        app.contentResolver
-                            .openInputStream(uri)
-                            ?.use { input ->
-                                input.bufferedReader().use { it.readText() }
-                            }.orEmpty()
-                    parseImportedPlaylists(uri, text, _library.value.allTracks.ifEmpty { _library.value.tracks })
-                }
-            Log.d("Import", "Parsed: $imported")
-            if (imported.isEmpty()) {
-                Log.d("Import", "Imported is empty, exit")
-                return@launch
-            }
-            imported.forEach { playlist ->
-                if (playlist.tracks.isNotEmpty()) {
-                    libraryScanner.createPlaylist(playlist.name, playlist.tracks)
-                    Log.d("Import", "Playlist created ${playlist.name} and added ${playlist.tracks.size} tracks")
-                }
-            }
-            val visibleTracks = _library.value.tracks
-            _library.update { state ->
-                state.copy(playlists = libraryScanner.buildPlaylists(visibleTracks))
-            }
+            val result =
+                runCatching {
+                    val imported =
+                        withContext(Dispatchers.IO) {
+                            val app = getApplication<Application>()
+                            val text =
+                                app.contentResolver
+                                    .openInputStream(uri)
+                                    ?.use { input ->
+                                        input.bufferedReader().use { it.readText() }
+                                    }.orEmpty()
+                            parseImportedPlaylists(uri, text, _library.value.allTracks.ifEmpty { _library.value.tracks })
+                        }
+                    Log.d("Import", "Parsed: $imported")
+                    if (imported.isEmpty()) {
+                        Log.d("Import", "Imported is empty, exit")
+                        false
+                    } else {
+                        imported.forEach { playlist ->
+                            if (playlist.tracks.isNotEmpty()) {
+                                libraryScanner.createPlaylist(playlist.name, playlist.tracks)
+                                Log.d("Import", "Playlist created ${playlist.name} and added ${playlist.tracks.size} tracks")
+                            }
+                        }
+                        val visibleTracks = _library.value.tracks
+                        _library.update { state ->
+                            state.copy(playlists = libraryScanner.buildPlaylists(visibleTracks))
+                        }
+                        true
+                    }
+                }.getOrDefault(false)
+            _importResult.emit(result)
         }
     }
 
@@ -1311,9 +1324,6 @@ private fun resolvePlaylistEntries(
                 ?.replace('\\', '/')
                 ?.lowercase(Locale.ROOT)
         }
-    byPath.keys.take(20).forEach {
-        Log.d("Import", "library = $it")
-    }
 
     // Also index by URI path for content:// URIs
     val byUriPath =
@@ -1336,6 +1346,8 @@ private fun resolvePlaylistEntries(
                     .replace('\\', '/')
                     .lowercase(Locale.ROOT)
             Log.d("Import", "lookup=$normalized")
+            Log.d("Import", "byPath $byPath")
+            Log.d("Import", "byUriPath $byUriPath")
 
             byUri[raw]
                 ?: byPath[normalized]
@@ -1688,14 +1700,12 @@ class LibraryScanner(
         customPlaylistsCache = dao.loadCustomPlaylists(dao.loadTracks().map { it.toTrack() })
     }
 
-    fun buildPlaylists(tracks: List<Track>): List<PlaylistGroup> {
-        if (tracks.isEmpty()) return emptyList()
-        return customPlaylistsCache.filter { playlist -> playlist.tracks.any { track -> track in tracks } } +
+    fun buildPlaylists(tracks: List<Track>): List<PlaylistGroup> =
+        customPlaylistsCache +
             listOf(
                 PlaylistGroup("recently-added", "Recently added", tracks.take(50), tracks.firstOrNull()?.albumArtUri),
                 PlaylistGroup("most-played", "Most played", tracks.sortedBy { it.title }.take(50), tracks.getOrNull(1)?.albumArtUri),
             )
-    }
 }
 
 private suspend fun LibraryDao.loadCustomPlaylists(tracks: List<Track>): List<PlaylistGroup> {
@@ -2319,6 +2329,14 @@ fun MusicApp(
             }
             pendingDeleteTracks = emptyList()
         }
+
+    val importSuccessText = stringResource(R.string.import_success)
+    val importFailedText = stringResource(R.string.import_failed)
+    LaunchedEffect(Unit) {
+        viewModel.importResult.collect { success ->
+            Toast.makeText(context, if (success) importSuccessText else importFailedText, Toast.LENGTH_SHORT).show()
+        }
+    }
     var pendingExportText by remember { mutableStateOf<String?>(null) }
     var showYtmDisabledDialog by remember { mutableStateOf(false) }
     var isYtmLiked by remember { mutableStateOf(false) }

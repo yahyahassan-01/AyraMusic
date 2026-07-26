@@ -143,6 +143,8 @@
     <string name="playlist_layout">Playlist layout</string>
     <string name="import_playlist">Import</string>
     <string name="import_playlist_subtitle">Import m3u, m3u8, or ams playlist files</string>
+    <string name="import_success">Playlist imported successfully</string>
+    <string name="import_failed">Failed to import playlist</string>
     <string name="export_playlist">Export</string>
     <string name="export_playlist_subtitle">Export custom playlists as a JSON file</string>
     <string name="track">Track</string>

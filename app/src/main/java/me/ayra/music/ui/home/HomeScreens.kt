@@ -2159,7 +2159,7 @@ private fun PlaylistTab(
         }
     }
 
-    if (library.tracks.isEmpty()) {
+    if (library.allTracks.isEmpty()) {
         EmptyPanel(stringResource(R.string.playlist_empty))
         return
     }
