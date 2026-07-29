@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,6 +109,11 @@ import me.ayra.music.ui.navigation.rememberMusicNavigator
 import me.ayra.music.ui.player.PlayerSheet
 import me.ayra.music.ui.theme.MusicTheme
 import me.ayra.music.ui.theme.ThemeMode
+import me.ayra.music.ui.settings.AppUpdateBannerState
+import me.ayra.music.ui.settings.AppUpdateDialog
+import me.ayra.music.ui.settings.AppUpdateInfo
+import me.ayra.music.ui.settings.AppUpdateRepository
+import me.ayra.music.ui.settings.LocalAppUpdateBannerState
 import me.ayra.music.util.AppEvents
 import me.ayra.music.util.MusicPreferences
 import me.ayra.music.ytm.YtmFeature
@@ -2314,10 +2320,13 @@ fun MusicApp(
 ) {
     val context = LocalContext.current
     val navigator = rememberMusicNavigator()
+    val appUpdateRepository = remember(context) { AppUpdateRepository(context) }
     val permission = remember { audioPermission() }
     var permissionGranted by remember {
         mutableStateOf(hasLibraryPermission(context, permission))
     }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var pendingUpdateDialog by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var showVgmStoragePermissionDialog by rememberSaveable {
         mutableStateOf(needsManageExternalStoragePermission(context))
     }
@@ -2348,6 +2357,14 @@ fun MusicApp(
 
     LaunchedEffect(Unit) {
         showVgmStoragePermissionDialog = needsManageExternalStoragePermission(context)
+    }
+
+    LaunchedEffect(Unit) {
+        val update = appUpdateRepository.checkForUpdate()
+        if (update != null && !update.isSkipped) {
+            availableUpdate = update
+            pendingUpdateDialog = update
+        }
     }
 
     LaunchedEffect(permissionGranted, notificationPermission) {
@@ -2472,66 +2489,74 @@ fun MusicApp(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            MainScreen(
-                library = library,
-                navigator = navigator,
-                currentQueue = playerState.queue,
-                currentTrackId = playerState.currentTrack?.id,
-                fancyBackgroundEnabled = showFancyBackground,
-                onRequestPermission = {
-                    if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
-                        permissionLauncher.launch(permission)
-                    } else if (needsManageExternalStoragePermission(context)) {
-                        manageStorageLauncher.launch(manageExternalStorageIntent(context))
-                    } else {
-                        permissionGranted = true
-                        viewModel.loadLibrary(true)
-                    }
-                },
-                onTrackClick = viewModel::playTrack,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onToggleFavoriteItem = viewModel::toggleFavoriteItem,
-                onRescan = viewModel::rescanLibrary,
-                onHiddenFoldersChanged = viewModel::setHiddenFolders,
-                onImportPlaylist = {
-                    importPlaylistLauncher.launch(
-                        arrayOf(
-                            "audio/x-mpegurl",
-                            "application/vnd.apple.mpegurl",
-                            "application/json",
-                            "text/plain",
-                            "*/*",
-                        ),
-                    )
-                },
-                onExportPlaylists = {
-                    pendingExportText = viewModel.exportPlaylistsJson()
-                    exportPlaylistLauncher.launch("playlists")
-                },
-                onCreatePlaylist = viewModel::createPlaylist,
-                onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
-                onAddTracksToCurrentQueue = viewModel::addTracksToCurrentQueue,
-                onReplaceCurrentQueue = viewModel::replaceCurrentQueue,
-                onReplacePlaylistTracks = viewModel::replacePlaylistTracks,
-                onRenamePlaylist = viewModel::renamePlaylist,
-                onDeletePlaylists = viewModel::deletePlaylists,
-                onDeleteTracksPermanently = ::requestPermanentDelete,
-                onAddTracksToRoute = { tracks -> navigator.navigate(MainRoute.AddToTracks(tracks.map { it.id })) },
-                onAddTracksToCurrentQueueRoute = { navigator.navigate(MainRoute.AddTracksToCurrentQueue) },
-                onCurrentQueueTracksAdded = { playerPlaylistExpandRequest++ },
-                onPlaylistEditModeChanged = { playlistEditMode = it },
-                initialTabIndex = lastHomeTab,
-                onTabSelected = { tabIndex ->
-                    lastHomeTab = tabIndex
-                    preferences.saveLastTab(tabIndex)
-                },
-                youtubeMusicEnabled = youtubeMusicEnabled,
-                onYtmTrackClick = { song, queue ->
-                    if (!viewModel.playYtmTrack(song, queue)) {
-                        showYtmDisabledDialog = true
-                    }
-                },
-            )
+            CompositionLocalProvider(
+                LocalAppUpdateBannerState provides
+                    AppUpdateBannerState(
+                        update = availableUpdate,
+                        onClick = { pendingUpdateDialog = availableUpdate },
+                    ),
+            ) {
+                MainScreen(
+                    library = library,
+                    navigator = navigator,
+                    currentQueue = playerState.queue,
+                    currentTrackId = playerState.currentTrack?.id,
+                    fancyBackgroundEnabled = showFancyBackground,
+                    onRequestPermission = {
+                        if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
+                            permissionLauncher.launch(permission)
+                        } else if (needsManageExternalStoragePermission(context)) {
+                            manageStorageLauncher.launch(manageExternalStorageIntent(context))
+                        } else {
+                            permissionGranted = true
+                            viewModel.loadLibrary(true)
+                        }
+                    },
+                    onTrackClick = viewModel::playTrack,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onToggleFavoriteItem = viewModel::toggleFavoriteItem,
+                    onRescan = viewModel::rescanLibrary,
+                    onHiddenFoldersChanged = viewModel::setHiddenFolders,
+                    onImportPlaylist = {
+                        importPlaylistLauncher.launch(
+                            arrayOf(
+                                "audio/x-mpegurl",
+                                "application/vnd.apple.mpegurl",
+                                "application/json",
+                                "text/plain",
+                                "*/*",
+                            ),
+                        )
+                    },
+                    onExportPlaylists = {
+                        pendingExportText = viewModel.exportPlaylistsJson()
+                        exportPlaylistLauncher.launch("playlists")
+                    },
+                    onCreatePlaylist = viewModel::createPlaylist,
+                    onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
+                    onAddTracksToCurrentQueue = viewModel::addTracksToCurrentQueue,
+                    onReplaceCurrentQueue = viewModel::replaceCurrentQueue,
+                    onReplacePlaylistTracks = viewModel::replacePlaylistTracks,
+                    onRenamePlaylist = viewModel::renamePlaylist,
+                    onDeletePlaylists = viewModel::deletePlaylists,
+                    onDeleteTracksPermanently = ::requestPermanentDelete,
+                    onAddTracksToRoute = { tracks -> navigator.navigate(MainRoute.AddToTracks(tracks.map { it.id })) },
+                    onAddTracksToCurrentQueueRoute = { navigator.navigate(MainRoute.AddTracksToCurrentQueue) },
+                    onCurrentQueueTracksAdded = { playerPlaylistExpandRequest++ },
+                    onPlaylistEditModeChanged = { playlistEditMode = it },
+                    initialTabIndex = lastHomeTab,
+                    onTabSelected = { tabIndex ->
+                        lastHomeTab = tabIndex
+                        preferences.saveLastTab(tabIndex)
+                    },
+                    youtubeMusicEnabled = youtubeMusicEnabled,
+                    onYtmTrackClick = { song, queue ->
+                        if (!viewModel.playYtmTrack(song, queue)) {
+                            showYtmDisabledDialog = true
+                        }
+                    },
+                )
+            }
 
             // Check YTM liked status when track changes
             val currentYtmVideoId =
@@ -2628,6 +2653,18 @@ fun MusicApp(
                 )
             }
         }
+    }
+
+    pendingUpdateDialog?.let { update ->
+        AppUpdateDialog(
+            update = update,
+            onDismiss = { pendingUpdateDialog = null },
+            onSkipVersion = {
+                appUpdateRepository.skipVersion(update.version)
+                availableUpdate = null
+                pendingUpdateDialog = null
+            },
+        )
     }
 
     if (showVgmStoragePermissionDialog) {

@@ -5,6 +5,11 @@
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
     <string name="ok">OK</string>
+    <string name="update_available_title">Update available: %1$s</string>
+    <string name="update_available_subtitle">Tap to review the changelog and install the latest version.</string>
+    <string name="update_now">Update now</string>
+    <string name="skip_version">Skip version</string>
+    <string name="update_changelog_empty">No changelog provided.</string>
     <string name="youtube_music_disabled">YouTube Music Disabled</string>
     <string name="youtube_music_disabled_message">YouTube Music is not enabled. Please enable it in Settings to play online music.</string>
     <string name="youtube_favorites">YouTube Favorites</string>

@@ -332,6 +332,7 @@ private fun SettingsCategoryList(
     onYoutubeMusicSelected: () -> Unit,
 ) {
     val context = LocalContext.current
+    val updateBannerState = LocalAppUpdateBannerState.current
     var cacheBytes by remember { mutableStateOf(YtmStreamCache.sizeBytes(context)) }
     var confirmClearCache by rememberSaveable { mutableStateOf(false) }
     if (confirmClearCache) {
@@ -362,6 +363,15 @@ private fun SettingsCategoryList(
         contentPadding = PaddingValues(start = 20.dp, top = 92.dp, end = 20.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+        val updateInfo = updateBannerState.update
+        if (updateInfo != null && !updateInfo.isSkipped) {
+            item {
+                UpdateAvailableBanner(
+                    version = updateInfo.version,
+                    onClick = updateBannerState.onClick,
+                )
+            }
+        }
         item {
             AboutCard()
         }
@@ -2022,6 +2032,21 @@ private fun MusicPhonePreview(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateAvailableBanner(
+    version: String,
+    onClick: () -> Unit,
+) {
+    SettingsGroup {
+        SettingsNavigationRow(
+            title = stringResource(R.string.update_available_title, version),
+            subtitle = stringResource(R.string.update_available_subtitle),
+            icon = Icons.Rounded.Info,
+            onClick = onClick,
+        )
     }
 }
 

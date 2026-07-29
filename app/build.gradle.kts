@@ -24,9 +24,9 @@ android {
     defaultConfig {
         applicationId = "me.ayra.music"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 2
-        versionName = "1.1"
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "IS_VGM_BUILD", "false")
@@ -51,7 +51,7 @@ android {
             signingConfig = signingConfigs["release"]
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             isShrinkResources = false
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
             buildConfigField("boolean", "IS_YTM_BUILD", "false")
