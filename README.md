@@ -3,61 +3,47 @@
 
   <h1>AyraMusic</h1>
 
-  A FOSS Music client for Android with
-  <a href="https://github.com/AyraHikari/vgmstream-android">vgmstream-android</a>
-  using Jetpack Compose.
+  <p>
+  A modern, open-source music player for Android built with
+  Jetpack Compose.
+  Supports local music, optional YouTube Music integration,
+  and VGMStream playback for game audio formats.
+  </p>
 
-  <a href="https://github.com/AyraHikari/AyraMusic/releases">
+  <p>
     <img src="https://img.shields.io/github/v/release/AyraHikari/AyraMusic">
-  </a>
+    <img src="https://img.shields.io/github/downloads/AyraHikari/AyraMusic/total">
+    <img src="https://img.shields.io/github/license/AyraHikari/AyraMusic">
+    <img src="https://img.shields.io/badge/API-24+-green">
+  </p>
 
   <h4>Download</h4>
 
   <a href="https://github.com/AyraHikari/AyraMusic/releases">
-    <img src="https://raw.githubusercontent.com/NeoApplications/Neo-Backup/034b226cea5c1b30eb4f6a6f313e4dadcbb0ece4/badge_github.png" width="200">
+    <img src="https://github.com/AyraHikari/AyraMusic/blob/main/.github/screenshots/badge_github.png?raw=true" width="200">
   </a>
 </div>
 
 ---
 
-## ✨ Features
+## Features ✨
 
-### 🎵 Playback
+- Modern Material You design with dynamic colors, dark mode, AMOLED black theme, and customizable accents.
 - Fast and smooth music playback with queue, shuffle, repeat, and lock screen controls.
-- Support for both regular audio formats and many game music formats (vgmstream).
-- Built-in crossfade between tracks with configurable duration.
-- Playback speed control (0.5x - 2.0x).
-- Pause when volume is zero, stop on app close options.
-
-### 📚 Library Management
+- Support for both regular audio formats and many game music formats.
 - Automatically scans and organizes your music library.
 - Browse music by tracks, albums, artists, playlists, folders, and favorites.
 - Flexible folder browser with list and tree navigation modes.
-- Create and manage custom playlists with import and export support.
-- Import playlists from `.m3u` and `.m3u8` playlists.
-- Favorite songs, albums, artists, folders, and playlists.
-- Audio info display showing codec, bit depth, sample rate, and channels.
-
-### 🎨 Player UI
 - Beautiful fullscreen player with animated artwork and mini player.
-- Adaptive cover art that transitions smoothly between mini and full screen.
-- Blur background effect (fancy player) with dynamic color theming.
 - Queue management with drag-and-drop reordering and quick editing tools.
 - Built-in lyrics support including synced, enhanced, and plain text lyrics.
 - Automatic local lyric detection from `.lrc` files.
 - Search and download lyrics online, or choose lyrics manually.
-
-### 🎨 Appearance
-- Modern Material You design with dynamic colors.
-- Dark mode, light mode, and AMOLED black theme support.
-- Customizable color palette with seed color options.
-- Animated transitions and smooth UI interactions.
-
-### 🔍 Search
+- Create and manage custom playlists with import and export support.
+- Import playlists from `.m3u` and `.m3u8` playlists.
 - Powerful search across songs, albums, and artists.
-- Search suggestions for quick access.
-
-### ⚙️ Settings
+- Favorite songs, albums, artists, folders, and playlists.
+- View detailed audio information including format, bitrate, and sample rate.
 - Extensive customization options for playback, appearance, and library management.
 - Player display options including audio info toggle.
 - Folder hiding and sorting options.
@@ -71,23 +57,34 @@
 
 ## 📱 Build Variants
 
-- **Standard** - Regular music player with local file support.
-- **VGM** - Includes vgmstream support for game music formats.
-- **YTM** - Includes YouTube Music integration for online playback.
-- **VGM+YTM** - Full featured build with both vgmstream and YouTube Music support.
+| Variant | Description |
+|---------|-------------|
+| Standard | Local music playback only |
+| VGM | Adds VGMStream support |
+| YTM | Adds YouTube Music integration |
+| VGM + YTM | Includes both features |
 
 ## 📋 Requirements
 
 - Android 7.0 (API 24) or higher
-- Target SDK 36
+- Target SDK 37
 
-## Screenshots
+## 📸 Screenshots
 
-## Downloads
+| Library | Now Playing | Album |
+|---------|-------------|-------|
+| <img src="https://github.com/AyraHikari/AyraMusic/blob/main/.github/screenshots/library.jpg?raw=true" width="250"> | <img src="https://github.com/AyraHikari/AyraMusic/blob/main/.github/screenshots/now_playing.jpg?raw=true" width="250"> | <img src="https://github.com/AyraHikari/AyraMusic/blob/main/.github/screenshots/album.jpg?raw=true" width="250"> |
+
+| YouTube | Search |
+|-----------|--------|
+| <img src="https://github.com/AyraHikari/AyraMusic/blob/main/.github/screenshots/youtube.jpg?raw=true" width="250"> | <img src="https://github.com/AyraHikari/AyraMusic/blob/main/.github/screenshots/search.jpg?raw=true" width="250"> |
+
+
+## ⬇️ Downloads
 
 <div align="center">
   <a href="https://github.com/AyraHikari/AyraMusic/releases">
-    <img src="https://raw.githubusercontent.com/NeoApplications/Neo-Backup/034b226cea5c1b30eb4f6a6f313e4dadcbb0ece4/badge_github.png" width="200">
+    <img src="https://github.com/AyraHikari/AyraMusic/blob/main/.github/screenshots/badge_github.png?raw=true" width="200">
   </a>
 </div>
 
