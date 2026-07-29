@@ -23,12 +23,14 @@ android {
 
     defaultConfig {
         applicationId = "me.ayra.music"
-        minSdk = 28
-        targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        minSdk = 24
+        targetSdk = 37
+        versionCode = 3
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "IS_VGM_BUILD", "false")
+        buildConfigField("boolean", "IS_YTM_BUILD", "false")
     }
 
     signingConfigs {
@@ -45,12 +47,14 @@ android {
     buildTypes {
         debug {
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
+            buildConfigField("boolean", "IS_YTM_BUILD", "false")
             signingConfig = signingConfigs["release"]
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = false
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
+            buildConfigField("boolean", "IS_YTM_BUILD", "false")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -64,6 +68,7 @@ android {
             versionNameSuffix = "-vgm-debug"
             isDebuggable = true
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
+            buildConfigField("boolean", "IS_YTM_BUILD", "false")
             signingConfig = signingConfigs["release"]
         }
         create("releaseVGM") {
@@ -74,20 +79,81 @@ android {
             // applicationIdSuffix = ".vgm"
             versionNameSuffix = "-vgm"
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
+            buildConfigField("boolean", "IS_YTM_BUILD", "false")
+            signingConfig = signingConfigs["release"]
+        }
+        create("debugYTM") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            versionNameSuffix = "-ytm-debug"
+            isDebuggable = true
+            buildConfigField("boolean", "IS_VGM_BUILD", "false")
+            buildConfigField("boolean", "IS_YTM_BUILD", "true")
+            signingConfig = signingConfigs["release"]
+        }
+        create("releaseYTM") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            isMinifyEnabled = true
+            isShrinkResources = false
+            versionNameSuffix = "-ytm"
+            buildConfigField("boolean", "IS_VGM_BUILD", "false")
+            buildConfigField("boolean", "IS_YTM_BUILD", "true")
+            signingConfig = signingConfigs["release"]
+        }
+        create("debugVGMYTM") {
+            initWith(getByName("debugVGM"))
+            matchingFallbacks += listOf("debugVGM", "debug")
+            versionNameSuffix = "-vgm-ytm-debug"
+            isDebuggable = true
+            buildConfigField("boolean", "IS_VGM_BUILD", "true")
+            buildConfigField("boolean", "IS_YTM_BUILD", "true")
+            signingConfig = signingConfigs["release"]
+        }
+        create("releaseVGMYTM") {
+            initWith(getByName("releaseVGM"))
+            matchingFallbacks += listOf("releaseVGM", "release")
+            isMinifyEnabled = true
+            isShrinkResources = false
+            versionNameSuffix = "-vgm-ytm"
+            buildConfigField("boolean", "IS_VGM_BUILD", "true")
+            buildConfigField("boolean", "IS_YTM_BUILD", "true")
             signingConfig = signingConfigs["release"]
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+
+        isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures {
         compose = true
         buildConfig = true
     }
+    sourceSets {
+        listOf("debugYTM", "releaseYTM", "debugVGMYTM", "releaseVGMYTM").forEach { sourceSetName ->
+            getByName(sourceSetName) {
+                java.srcDir("src/ytm/java")
+                res.srcDir("src/ytm/res")
+            }
+        }
+        listOf("debugVGM", "releaseVGM", "debugVGMYTM", "releaseVGMYTM").forEach { sourceSetName ->
+            getByName(sourceSetName) {
+                manifest.srcFile("src/vgm/AndroidManifest.xml")
+            }
+        }
+        listOf("debug", "release", "debugVGM", "releaseVGM").forEach { sourceSetName ->
+            getByName(sourceSetName) {
+                java.srcDir("src/nonYtm/java")
+            }
+        }
+    }
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -101,8 +167,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.datasource)
     implementation(libs.androidx.media3.session)
     implementation(libs.coil.compose)
+    implementation(libs.coil.network.ktor3)
     implementation(libs.google.material)
     implementation(libs.androidx.palette.ktx)
     implementation(libs.androidx.room.runtime)
@@ -112,11 +180,19 @@ dependencies {
     implementation(libs.ktor.client.android)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.haze)
+    implementation(libs.okhttp)
+    implementation(libs.pipepipe.extractor)
+    implementation(libs.android.taglib)
     ksp(libs.androidx.room.compiler)
     add("debugVGMImplementation", project(":vgmstream-core"))
     add("debugVGMImplementation", project(":vgmstream-media3"))
     add("releaseVGMImplementation", project(":vgmstream-core"))
     add("releaseVGMImplementation", project(":vgmstream-media3"))
+    add("debugVGMYTMImplementation", project(":vgmstream-core"))
+    add("debugVGMYTMImplementation", project(":vgmstream-media3"))
+    add("releaseVGMYTMImplementation", project(":vgmstream-core"))
+    add("releaseVGMYTMImplementation", project(":vgmstream-media3"))
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -124,4 +200,8 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+configurations.all {
+    exclude(group = "com.google.protobuf", module = "protobuf-java")
 }

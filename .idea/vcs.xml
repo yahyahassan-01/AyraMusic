@@ -2,6 +2,8 @@
 <project version="4">
   <component name="VcsDirectoryMappings">
     <mapping directory="$PROJECT_DIR$" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/test/SimpMusic" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/test/SimpMusic/core" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/third_party/vgmstream" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/vgmstream-android" vcs="Git" />
   </component>

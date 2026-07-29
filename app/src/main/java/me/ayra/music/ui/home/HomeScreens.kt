@@ -16,7 +16,12 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -39,6 +44,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,6 +76,8 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
@@ -96,12 +105,11 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SnippetFolder
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -134,20 +142,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 import me.ayra.music.AlbumGroup
 import me.ayra.music.ArtistGroup
@@ -157,11 +179,15 @@ import me.ayra.music.LibraryState
 import me.ayra.music.PlaylistGroup
 import me.ayra.music.R
 import me.ayra.music.Track
+import me.ayra.music.ui.components.BouncyDropdownMenu
+import me.ayra.music.ui.components.BouncyDropdownMenuItem
 import me.ayra.music.ui.navigation.MainRoute
 import me.ayra.music.ui.navigation.MusicNavigator
+import me.ayra.music.ui.navigation.isMainTab
 import me.ayra.music.ui.player.AlbumArt
 import me.ayra.music.ui.settings.SettingsScreen
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.ytm.YtmFeature
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
@@ -177,6 +203,22 @@ enum class HomeTab(
     Album(R.string.album),
     Artist(R.string.artist),
     Folder(R.string.folder),
+}
+
+private object YtmLikedMusicCache {
+    private var cachedPlaylist: me.ayra.music.ytm.YtmPlaylist? = null
+    private var fetchAttempted = false
+
+    fun get(): me.ayra.music.ytm.YtmPlaylist? = cachedPlaylist
+
+    fun set(playlist: me.ayra.music.ytm.YtmPlaylist?) {
+        if (playlist != null) {
+            cachedPlaylist = playlist
+            fetchAttempted = true
+        }
+    }
+
+    fun hasAttemptedFetch(): Boolean = fetchAttempted
 }
 
 private enum class TrackSort(
@@ -265,7 +307,7 @@ private const val FOLDER_TREE_EXTERNAL = "External storage"
 private const val FOLDER_TREE_NAV_DUR = 280
 private const val ALBUM_SNAP_EXPAND_THRESHOLD = 0.35f
 private const val ALBUM_SNAP_FLING_DELTA_PX = 72
-private const val FANCY_TAB_CONTENT_ALPHA = 0.5f
+const val FANCY_TAB_CONTENT_ALPHA = 0.5f
 private const val FANCY_TAB_CONTENT_ALPHA_TRANSPARENT = 0.0f
 private val HOME_TAB_WIDTH = 104.dp
 private val MINI_PLAYER_RESERVED_BOTTOM = 116.dp
@@ -293,6 +335,8 @@ private data class FolderTreeNode(
 private fun MainRoute.saveableStateKey(searchStateVersion: Int): String =
     when (this) {
         MainRoute.Home -> "home"
+        MainRoute.Youtube -> "youtube"
+        MainRoute.YoutubeLibrary -> "youtube-library"
         MainRoute.Search -> "search:$searchStateVersion"
         is MainRoute.SearchTracks -> "search-tracks:$query"
         is MainRoute.SearchArtists -> "search-artists:$query"
@@ -307,6 +351,9 @@ private fun MainRoute.saveableStateKey(searchStateVersion: Int): String =
         MainRoute.AddTracksToCurrentQueue -> "add-tracks-to-current-queue"
         is MainRoute.AddToPlaylist -> "add-to-playlist:$trackId"
         is MainRoute.AddToTracks -> "add-to-tracks:${trackIds.joinToString(",")}"
+        is MainRoute.YtmArtist -> "ytm-artist:$browseId"
+        is MainRoute.YtmAlbum -> "ytm-album:$browseId"
+        is MainRoute.YtmPlaylist -> "ytm-playlist:$browseId"
     }
 
 @OptIn(ExperimentalAnimationApi::class, ExperimentalSharedTransitionApi::class)
@@ -339,6 +386,8 @@ fun MainScreen(
     onPlaylistEditModeChanged: (Boolean) -> Unit,
     initialTabIndex: Int,
     onTabSelected: (Int) -> Unit,
+    youtubeMusicEnabled: Boolean = false,
+    onYtmTrackClick: (me.ayra.music.ytm.YtmSong, List<me.ayra.music.ytm.YtmSong>) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val currentRoute = navigator.currentRoute
@@ -348,6 +397,8 @@ fun MainScreen(
     var usePopTransition by remember { mutableStateOf(false) }
     var trackMenuTrack by remember { mutableStateOf<Track?>(null) }
     var deleteMenuTrack by remember { mutableStateOf<Track?>(null) }
+    val navigationHazeState = rememberHazeState()
+    var isInEditMode by remember { mutableStateOf(false) }
 
     fun navigate(route: MainRoute) {
         usePopTransition = false
@@ -398,16 +449,21 @@ fun MainScreen(
                             onPlaylistClick = { navigate(MainRoute.Playlist(it.id)) },
                             onCreatePlaylist = { navigate(MainRoute.SelectPlaylistTracks(it)) },
                             onSearch = { navigate(MainRoute.Search) },
+                            youtubeMusicEnabled = youtubeMusicEnabled,
                             onReplaceCurrentQueue = onReplaceCurrentQueue,
                             onRenamePlaylist = onRenamePlaylist,
                             onDeletePlaylists = onDeletePlaylists,
                             onDeleteTracksPermanently = onDeleteTracksPermanently,
                             onAddTracksToRoute = onAddTracksToRoute,
-                            onPlaylistEditModeChanged = onPlaylistEditModeChanged,
+                            onPlaylistEditModeChanged = {
+                                isInEditMode = it
+                                onPlaylistEditModeChanged(it)
+                            },
                             onTrackMenu = { trackMenuTrack = it },
                             initialTabIndex = initialTabIndex,
                             onTabSelected = onTabSelected,
-                            modifier = Modifier.fillMaxSize(),
+                            onNavigate = { navigate(it) },
+                            modifier = Modifier.fillMaxSize().hazeSource(navigationHazeState),
                         )
                     }
                 }
@@ -465,10 +521,31 @@ fun MainScreen(
                             onCurrentQueueTracksAdded = onCurrentQueueTracksAdded,
                             onPlaylistEditModeChanged = onPlaylistEditModeChanged,
                             onTrackMenu = { trackMenuTrack = it },
-                            modifier = Modifier.fillMaxSize(),
+                            youtubeMusicEnabled = youtubeMusicEnabled,
+                            fancyBackgroundEnabled = fancyBackgroundEnabled,
+                            onNavigate = { navigate(it) },
+                            onYtmTrackClick = onYtmTrackClick,
+                            onPlaylistClick = { navigate(MainRoute.Playlist(it.id)) },
+                            modifier = Modifier.fillMaxSize().hazeSource(navigationHazeState),
                         )
                     }
                 }
+            }
+            AnimatedVisibility(
+                visible = youtubeMusicEnabled && currentRoute.isMainTab && !isInEditMode,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it }),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                YtmFeature.BottomNavigation(
+                    currentRoute = currentRoute,
+                    onRouteSelected = { route ->
+                        usePopTransition = false
+                        navigator.replaceRoot(route)
+                    },
+                    hazeState = navigationHazeState,
+                    modifier = Modifier,
+                )
             }
             trackMenuTrack?.let { track ->
                 TrackActionSheet(
@@ -547,6 +624,11 @@ private fun DetailHost(
     onCurrentQueueTracksAdded: () -> Unit,
     onPlaylistEditModeChanged: (Boolean) -> Unit,
     onTrackMenu: (Track) -> Unit,
+    youtubeMusicEnabled: Boolean,
+    fancyBackgroundEnabled: Boolean,
+    onNavigate: (MainRoute) -> Unit = {},
+    onYtmTrackClick: (me.ayra.music.ytm.YtmSong, List<me.ayra.music.ytm.YtmSong>) -> Unit = { _, _ -> },
+    onPlaylistClick: (PlaylistGroup) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     when (route) {
@@ -554,10 +636,26 @@ private fun DetailHost(
             Box(modifier = modifier)
         }
 
+        MainRoute.Youtube,
+        MainRoute.YoutubeLibrary,
+        -> {
+            YtmFeature.RouteHost(
+                route = route,
+                library = library,
+                onSettings = onSettings,
+                onNavigate = onNavigate,
+                onYtmTrackClick = onYtmTrackClick,
+                onPlaylistClick = onPlaylistClick,
+                fancyBackgroundEnabled = fancyBackgroundEnabled,
+                modifier = modifier,
+            )
+        }
+
         MainRoute.Search -> {
             SearchScreen(
                 library = library,
                 onBack = onBack,
+                youtubeMusicEnabled = youtubeMusicEnabled,
                 onTrackClick = onTrackClick,
                 currentTrackId = currentTrackId,
                 onTrackMenu = onTrackMenu,
@@ -566,6 +664,8 @@ private fun DetailHost(
                 onShowAllAlbums = onShowAllAlbums,
                 onArtistClick = onArtistClick,
                 onAlbumClick = onAlbumClick,
+                onNavigate = onNavigate,
+                onYtmTrackClick = onYtmTrackClick,
                 modifier = modifier,
             )
         }
@@ -801,6 +901,34 @@ private fun DetailHost(
                 modifier = modifier,
             )
         }
+
+        is MainRoute.YtmArtist -> {
+            me.ayra.music.ytm.YtmDetailPlaceholder(
+                route = route,
+                onBack = onBack,
+                modifier = modifier,
+            )
+        }
+
+        is MainRoute.YtmAlbum -> {
+            me.ayra.music.ytm.YtmAlbumDetailScreen(
+                browseId = route.browseId,
+                onBack = onBack,
+                onTrackClick = onYtmTrackClick,
+                fancyBackgroundEnabled = fancyBackgroundEnabled,
+                modifier = modifier,
+            )
+        }
+
+        is MainRoute.YtmPlaylist -> {
+            me.ayra.music.ytm.YtmPlaylistDetailScreen(
+                browseId = route.browseId,
+                onBack = onBack,
+                onTrackClick = onYtmTrackClick,
+                fancyBackgroundEnabled = fancyBackgroundEnabled,
+                modifier = modifier,
+            )
+        }
     }
 }
 
@@ -830,6 +958,8 @@ private fun HomeScreen(
     onTrackMenu: (Track) -> Unit,
     initialTabIndex: Int,
     onTabSelected: (Int) -> Unit,
+    youtubeMusicEnabled: Boolean,
+    onNavigate: (MainRoute) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -849,6 +979,7 @@ private fun HomeScreen(
     var contentEditSelectAllRequest by rememberSaveable { mutableIntStateOf(0) }
     var contentEditStartRequest by rememberSaveable { mutableIntStateOf(0) }
     var contentEditStartTab by rememberSaveable { mutableStateOf<HomeTab?>(null) }
+    var isTreeMode by rememberSaveable { mutableStateOf(false) }
     val customPlaylists =
         remember(library.playlists) {
             library.playlists.filter { it.id.startsWith(CUSTOM_PLAYLIST_PREFIX) }
@@ -978,12 +1109,14 @@ private fun HomeScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = onSearch) {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = stringResource(R.string.search),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                    if (!youtubeMusicEnabled) {
+                        IconButton(onClick = onSearch) {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = stringResource(R.string.search),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
@@ -993,12 +1126,12 @@ private fun HomeScreen(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        DropdownMenu(
+                        BouncyDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
                             if (isPlaylistTab) {
-                                DropdownMenuItem(
+                                BouncyDropdownMenuItem(
                                     text = { Text(stringResource(R.string.edit)) },
                                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                     onClick = {
@@ -1012,8 +1145,8 @@ private fun HomeScreen(
                                         }
                                     },
                                 )
-                            } else {
-                                DropdownMenuItem(
+                            } else if (tabs[pagerState.currentPage] != HomeTab.Folder || !isTreeMode) {
+                                BouncyDropdownMenuItem(
                                     text = { Text(stringResource(R.string.edit)) },
                                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                     onClick = {
@@ -1023,7 +1156,7 @@ private fun HomeScreen(
                                     },
                                 )
                             }
-                            DropdownMenuItem(
+                            BouncyDropdownMenuItem(
                                 text = { Text(stringResource(R.string.settings)) },
                                 onClick = {
                                     menuExpanded = false
@@ -1063,7 +1196,7 @@ private fun HomeScreen(
             else -> {
                 HorizontalPager(
                     state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(bottom = if (youtubeMusicEnabled) 84.dp else 0.dp),
                     userScrollEnabled = !anyEditMode,
                 ) { page ->
                     val pageTab = tabs[page]
@@ -1118,6 +1251,7 @@ private fun HomeScreen(
                                 onRenamePlaylist = onRenamePlaylist,
                                 onDeletePlaylists = onDeletePlaylists,
                                 onAddTracksToRoute = onAddTracksToRoute,
+                                onYtmPlaylistClick = { browseId -> onNavigate(MainRoute.YtmPlaylist(browseId)) },
                             )
                         }
 
@@ -1197,6 +1331,7 @@ private fun HomeScreen(
                                     contentEditSelectedCount = count
                                     contentEditAllSelected = allSelected
                                 },
+                                onViewModeChanged = { isTreeMode = it },
                             )
                         }
                     }
@@ -1264,6 +1399,7 @@ private fun CenteredHomeTabs(
 private fun SearchScreen(
     library: LibraryState,
     onBack: () -> Unit,
+    youtubeMusicEnabled: Boolean,
     onTrackClick: (Track, List<Track>) -> Unit,
     currentTrackId: Long?,
     onTrackMenu: (Track) -> Unit,
@@ -1272,9 +1408,14 @@ private fun SearchScreen(
     onShowAllAlbums: (String) -> Unit,
     onArtistClick: (ArtistGroup) -> Unit,
     onAlbumClick: (AlbumGroup) -> Unit,
+    onNavigate: (MainRoute) -> Unit = {},
+    onYtmTrackClick: (me.ayra.music.ytm.YtmSong, List<me.ayra.music.ytm.YtmSong>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var submittedYtmQuery by rememberSaveable { mutableStateOf("") }
+    var selectedSearchTab by rememberSaveable { mutableIntStateOf(0) }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val normalizedQuery = query.trim()
     val trackResults =
         if (normalizedQuery.isBlank()) {
@@ -1331,6 +1472,14 @@ private fun SearchScreen(
                 placeholder = {
                     Text(stringResource(R.string.search), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions =
+                    KeyboardActions(
+                        onSearch = {
+                            if (selectedSearchTab == 1) submittedYtmQuery = normalizedQuery
+                            keyboardController?.hide()
+                        },
+                    ),
                 colors =
                     TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
@@ -1339,119 +1488,170 @@ private fun SearchScreen(
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
             )
-            IconButton(onClick = { if (query.isBlank()) onBack() else query = "" }) {
+            IconButton(
+                onClick = {
+                    if (query.isBlank()) {
+                        onBack()
+                    } else {
+                        query = ""
+                        submittedYtmQuery = ""
+                    }
+                },
+            ) {
                 Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close), tint = MaterialTheme.colorScheme.primary)
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 116.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (normalizedQuery.isBlank()) {
-                item { EmptyInline(stringResource(R.string.search_hint)) }
-            } else {
-                item { SectionTitle("Track (${trackResults.size})") }
-                if (trackResults.isNotEmpty()) {
-                    item {
-                        SearchPanel {
-                            trackResults.take(4).forEachIndexed { index, track ->
-                                TrackRow(
-                                    track = track,
-                                    onClick = { onTrackClick(track, trackResults) },
-                                    currentTrackId = currentTrackId,
-                                    onMenuClick = { onTrackMenu(track) },
-                                )
-                                if (index != trackResults.take(4).lastIndex) SearchDivider()
-                            }
-                            if (trackResults.size > 4) {
-                                SearchDivider()
-                                Text(
-                                    stringResource(R.string.show_all),
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onShowAllTracks(normalizedQuery) }
-                                            .padding(vertical = 12.dp),
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    item { SearchEmpty(stringResource(R.string.no_tracks_found)) }
-                }
+        if (youtubeMusicEnabled) {
+            YtmFeature.SearchTabs(
+                selectedTab = selectedSearchTab,
+                onTabSelected = { selectedSearchTab = it },
+            )
+        }
 
-                item { SectionTitle("Artist (${artistResults.size})") }
-                if (artistResults.isNotEmpty()) {
-                    item {
-                        SearchPanel {
-                            artistResults.take(4).forEachIndexed { index, artist ->
-                                MediaGroupRow(
-                                    artwork = artist.tracks.firstOrNull()?.albumArtUri,
-                                    title = artist.name,
-                                    subtitle = "${artist.albums} albums ${artist.tracks.size} tracks",
-                                    onClick = { onArtistClick(artist) },
-                                )
-                                if (index != artistResults.take(4).lastIndex) SearchDivider()
-                            }
-                            if (artistResults.size > 4) {
-                                SearchDivider()
-                                Text(
-                                    stringResource(R.string.show_all),
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onShowAllArtists(normalizedQuery) }
-                                            .padding(vertical = 12.dp),
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+        if (youtubeMusicEnabled && selectedSearchTab == 1) {
+            YtmFeature.YtmSearchScreen(
+                query = submittedYtmQuery,
+                suggestionInput = normalizedQuery,
+                onSuggestionSelected = { suggestion ->
+                    query = suggestion
+                    submittedYtmQuery = suggestion
+                    keyboardController?.hide()
+                },
+                onNavigate = onNavigate,
+                onTrackClick = onYtmTrackClick,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 116.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (normalizedQuery.isBlank()) {
+                    item { EmptyInline(stringResource(R.string.search_hint)) }
+                } else {
+                    item { SectionTitle("Track (${trackResults.size})") }
+                    if (trackResults.isNotEmpty()) {
+                        item {
+                            SearchPanel {
+                                trackResults.take(4).forEachIndexed { index, track ->
+                                    TrackRow(
+                                        track = track,
+                                        onClick = { onTrackClick(track, trackResults) },
+                                        currentTrackId = currentTrackId,
+                                        onMenuClick = { onTrackMenu(track) },
+                                    )
+                                    if (index != trackResults.take(4).lastIndex) SearchDivider()
+                                }
+                                if (trackResults.size > 4) {
+                                    SearchDivider()
+                                    Text(
+                                        stringResource(R.string.show_all),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onShowAllTracks(normalizedQuery) }
+                                                .padding(vertical = 12.dp),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        item { SearchEmpty(stringResource(R.string.no_tracks_found)) }
                     }
-                } else {
-                    item { SearchEmpty(stringResource(R.string.no_artists_found)) }
-                }
 
-                item { SectionTitle("Album (${albumResults.size})") }
-                if (albumResults.isNotEmpty()) {
-                    item {
-                        SearchPanel {
-                            albumResults.take(4).forEachIndexed { index, album ->
-                                MediaGroupRow(
-                                    artwork = album.tracks.firstOrNull()?.albumArtUri,
-                                    title = album.title,
-                                    subtitle = album.artist,
-                                    onClick = { onAlbumClick(album) },
-                                )
-                                if (index != albumResults.take(4).lastIndex) SearchDivider()
-                            }
-                            if (albumResults.size > 4) {
-                                SearchDivider()
-                                Text(
-                                    stringResource(R.string.show_all),
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onShowAllAlbums(normalizedQuery) }
-                                            .padding(vertical = 12.dp),
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                    item { SectionTitle("Artist (${artistResults.size})") }
+                    if (artistResults.isNotEmpty()) {
+                        item {
+                            SearchPanel {
+                                artistResults.take(4).forEachIndexed { index, artist ->
+                                    MediaGroupRow(
+                                        artwork = artist.tracks.firstOrNull()?.albumArtUri,
+                                        title = artist.name,
+                                        subtitle = "${artist.albums} albums ${artist.tracks.size} tracks",
+                                        onClick = { onArtistClick(artist) },
+                                    )
+                                    if (index != artistResults.take(4).lastIndex) SearchDivider()
+                                }
+                                if (artistResults.size > 4) {
+                                    SearchDivider()
+                                    Text(
+                                        stringResource(R.string.show_all),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onShowAllArtists(normalizedQuery) }
+                                                .padding(vertical = 12.dp),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        item { SearchEmpty(stringResource(R.string.no_artists_found)) }
                     }
-                } else {
-                    item { SearchEmpty(stringResource(R.string.no_albums_found)) }
+
+                    item { SectionTitle("Album (${albumResults.size})") }
+                    if (albumResults.isNotEmpty()) {
+                        item {
+                            SearchPanel {
+                                albumResults.take(4).forEachIndexed { index, album ->
+                                    MediaGroupRow(
+                                        artwork = album.tracks.firstOrNull()?.albumArtUri,
+                                        title = album.title,
+                                        subtitle = album.artist,
+                                        onClick = { onAlbumClick(album) },
+                                    )
+                                    if (index != albumResults.take(4).lastIndex) SearchDivider()
+                                }
+                                if (albumResults.size > 4) {
+                                    SearchDivider()
+                                    Text(
+                                        stringResource(R.string.show_all),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onShowAllAlbums(normalizedQuery) }
+                                                .padding(vertical = 12.dp),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        item { SearchEmpty(stringResource(R.string.no_albums_found)) }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchPillTab(
+    selected: Boolean,
+    text: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -1686,7 +1886,7 @@ private fun PermissionState(onRequestPermission: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .padding(20.dp),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = tabContentContainerColor()),
     ) {
         Column(
@@ -1902,8 +2102,12 @@ private fun PlaylistTab(
     onRenamePlaylist: (String, String) -> Unit,
     onDeletePlaylists: (List<String>) -> Unit,
     onAddTracksToRoute: (List<Track>) -> Unit,
+    ytmLikedMusic: me.ayra.music.ytm.YtmPlaylist? = null,
+    onYtmPlaylistClick: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val isYtmEnabled = remember { YtmFeature.isEnabled(context) }
+    var fetchedYtmLikedMusic by remember { mutableStateOf<me.ayra.music.ytm.YtmPlaylist?>(ytmLikedMusic ?: YtmLikedMusicCache.get()) }
     val listState = rememberHomeLazyListState()
     var createDialog by rememberSaveable { mutableStateOf(false) }
     var playlistName by rememberSaveable { mutableStateOf("") }
@@ -1926,7 +2130,36 @@ private fun PlaylistTab(
             customPlaylists.filter { it.id in selected }
         }
     val selectedTracks = remember(selectedPlaylists) { selectedPlaylists.flatMap { it.tracks }.distinctBy { it.id } }
-    if (library.tracks.isEmpty()) {
+    val focusRequester = remember { FocusRequester() }
+
+    // Fetch YTM liked music only if not cached
+    LaunchedEffect(isYtmEnabled) {
+        if (isYtmEnabled && !YtmLikedMusicCache.hasAttemptedFetch() && fetchedYtmLikedMusic == null) {
+            val accountRepository =
+                me.ayra.music.ytm
+                    .YtmAccountRepository(context)
+            val hasAccount = accountRepository.getSelectedAccount() != null
+            if (hasAccount) {
+                val prefs = context.getSharedPreferences("ytm_prefs", android.content.Context.MODE_PRIVATE)
+                val countryCode = prefs.getString("ytm_country_content", "US") ?: "US"
+                val repo =
+                    me.ayra.music.ytm
+                        .YtmRepository(context)
+                repo
+                    .getLibrary(countryCode)
+                    .onSuccess { result ->
+                        fetchedYtmLikedMusic = result.likedMusic
+                        YtmLikedMusicCache.set(result.likedMusic)
+                    }.onFailure {
+                        YtmLikedMusicCache.set(null)
+                    }
+            } else {
+                YtmLikedMusicCache.set(null)
+            }
+        }
+    }
+
+    if (library.allTracks.isEmpty()) {
         EmptyPanel(stringResource(R.string.playlist_empty))
         return
     }
@@ -1970,20 +2203,65 @@ private fun PlaylistTab(
         )
     }
     if (createDialog) {
+        LaunchedEffect(Unit) {
+            focusRequester.requestFocus()
+        }
+
         AlertDialog(
             onDismissRequest = { createDialog = false },
-            title = { Text(stringResource(R.string.create_playlist)) },
+            title = {
+                Text(stringResource(R.string.create_playlist))
+            },
             text = {
                 OutlinedTextField(
                     value = playlistName,
-                    onValueChange = { playlistName = it },
+                    onValueChange = {
+                        if (it.length <= 64) {
+                            playlistName = it
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
                     singleLine = true,
-                    label = { Text(stringResource(R.string.playlist_name)) },
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    label = {
+                        Text(stringResource(R.string.playlist_name))
+                    },
+                    placeholder = {
+                        Text("My Playlist")
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.QueueMusic,
+                            contentDescription = null,
+                        )
+                    },
+                    supportingText = {
+                        Text("${playlistName.length}/64")
+                    },
+                    keyboardOptions =
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Done,
+                        ),
+                    keyboardActions =
+                        KeyboardActions(
+                            onDone = {
+                                val name = playlistName.trim()
+                                if (name.isNotEmpty()) {
+                                    createDialog = false
+                                    playlistName = ""
+                                    onCreatePlaylist(name)
+                                }
+                            },
+                        ),
                 )
             },
             confirmButton = {
                 TextButton(
+                    enabled = playlistName.isNotBlank(),
                     onClick = {
                         val name = playlistName.trim()
                         if (name.isNotEmpty()) {
@@ -1992,11 +2270,16 @@ private fun PlaylistTab(
                             onCreatePlaylist(name)
                         }
                     },
-                    enabled = playlistName.isNotBlank(),
-                ) { Text(stringResource(R.string.next)) }
+                ) {
+                    Text(stringResource(R.string.next))
+                }
             },
             dismissButton = {
-                TextButton(onClick = { createDialog = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(
+                    onClick = { createDialog = false },
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
             },
         )
     }
@@ -2045,6 +2328,50 @@ private fun PlaylistTab(
                                     Modifier
                                         .width(150.dp)
                                         .clickable { onPlaylistClick(playlist) },
+                            )
+                        }
+                    }
+                }
+                if (fetchedYtmLikedMusic != null) {
+                    item {
+                        Column {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onYtmPlaylistClick(fetchedYtmLikedMusic!!.browseId ?: fetchedYtmLikedMusic!!.id) }
+                                        .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AlbumArt(
+                                    fetchedYtmLikedMusic!!.thumbnailUrl?.let { android.net.Uri.parse(it) },
+                                    Modifier.size(56.dp),
+                                    RoundedCornerShape(13.dp),
+                                )
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .weight(1f)
+                                            .padding(start = 14.dp),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.youtube_favorites),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 19.sp,
+                                    )
+                                    Text(
+                                        fetchedYtmLikedMusic!!.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 14.sp,
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 68.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                             )
                         }
                     }
@@ -2238,11 +2565,26 @@ private fun PlaylistDetailScreen(
                 onReplacePlaylistTracks(editTracks)
             }
         }
+    val headerHazeState = rememberHazeState()
     val showPinnedTitle by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 180
         }
     }
+    val headerHazeTarget by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = headerHazeTarget,
+        animationSpec = tween(220),
+        label = "playlist-header-haze",
+    )
 
     Box(
         modifier =
@@ -2252,7 +2594,7 @@ private fun PlaylistDetailScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(headerHazeState),
             contentPadding = PaddingValues(top = 72.dp, bottom = if (editMode) 104.dp else MINI_PLAYER_RESERVED_BOTTOM),
         ) {
             if (!editMode) {
@@ -2396,7 +2738,7 @@ private fun PlaylistDetailScreen(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(appBackgroundContainerColor())
+                    .hazeEffect(state = headerHazeState, style = navigationHazeStyle(headerHazeProgress))
                     .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2469,8 +2811,8 @@ private fun PlaylistDetailScreen(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        DropdownMenuItem(
+                    BouncyDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        BouncyDropdownMenuItem(
                             text = { Text(stringResource(R.string.edit)) },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                             enabled = isCustomPlaylist,
@@ -2480,7 +2822,7 @@ private fun PlaylistDetailScreen(
                                 editTracks = playlist.tracks
                             },
                         )
-                        DropdownMenuItem(
+                        BouncyDropdownMenuItem(
                             text = { Text(stringResource(R.string.rename)) },
                             enabled = isCustomPlaylist,
                             onClick = {
@@ -2489,7 +2831,7 @@ private fun PlaylistDetailScreen(
                                 renameDialog = true
                             },
                         )
-                        DropdownMenuItem(
+                        BouncyDropdownMenuItem(
                             text = { Text(stringResource(R.string.settings)) },
                             onClick = {
                                 menuExpanded = false
@@ -2778,25 +3120,71 @@ private fun AddToPlaylistScreen(
 ) {
     var createDialog by rememberSaveable { mutableStateOf(false) }
     var playlistName by rememberSaveable { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
     val primaryTrack = tracks.firstOrNull()
     val targetSubtitle =
         primaryTrack?.title?.takeIf { tracks.size == 1 }
             ?: stringResource(R.string.tracks_count, tracks.size)
     if (createDialog) {
+        LaunchedEffect(Unit) {
+            focusRequester.requestFocus()
+        }
+
         AlertDialog(
             onDismissRequest = { createDialog = false },
-            title = { Text(stringResource(R.string.create_playlist)) },
+            title = {
+                Text(stringResource(R.string.create_playlist))
+            },
             text = {
                 OutlinedTextField(
                     value = playlistName,
-                    onValueChange = { playlistName = it },
+                    onValueChange = {
+                        if (it.length <= 64) {
+                            playlistName = it
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
                     singleLine = true,
-                    label = { Text(stringResource(R.string.playlist_name)) },
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    label = {
+                        Text(stringResource(R.string.playlist_name))
+                    },
+                    placeholder = {
+                        Text("My Playlist")
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.QueueMusic,
+                            contentDescription = null,
+                        )
+                    },
+                    supportingText = {
+                        Text("${playlistName.length}/64")
+                    },
+                    keyboardOptions =
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Done,
+                        ),
+                    keyboardActions =
+                        KeyboardActions(
+                            onDone = {
+                                val name = playlistName.trim()
+                                if (name.isNotEmpty()) {
+                                    createDialog = false
+                                    playlistName = ""
+                                    onCreatePlaylist(name)
+                                }
+                            },
+                        ),
                 )
             },
             confirmButton = {
                 TextButton(
+                    enabled = playlistName.isNotBlank(),
                     onClick = {
                         val name = playlistName.trim()
                         if (name.isNotEmpty()) {
@@ -2805,11 +3193,16 @@ private fun AddToPlaylistScreen(
                             onCreatePlaylist(name)
                         }
                     },
-                    enabled = playlistName.isNotBlank(),
-                ) { Text(stringResource(R.string.done)) }
+                ) {
+                    Text(stringResource(R.string.next))
+                }
             },
             dismissButton = {
-                TextButton(onClick = { createDialog = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(
+                    onClick = { createDialog = false },
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
             },
         )
     }
@@ -3440,6 +3833,7 @@ private fun AlbumDetailScreen(
     val totalDurationMs = albumTracks.sumOf { it.durationMs.coerceAtLeast(0L) }
     val albumTrackGroups = remember(albumTracks, subParentSort) { albumTracks.groupForAlbumDetail(subParentSort) }
     val listState = rememberLazyListState()
+    val headerHazeState = rememberHazeState()
     val collapseProgress by remember {
         derivedStateOf {
             if (listState.firstVisibleItemIndex > 0) {
@@ -3449,6 +3843,11 @@ private fun AlbumDetailScreen(
             }
         }
     }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = collapseProgress,
+        animationSpec = tween(220),
+        label = "album-header-haze",
+    )
     LaunchedEffect(listState) {
         var wasScrolling = false
         var previousScrollY = listState.albumDetailScrollY()
@@ -3499,7 +3898,7 @@ private fun AlbumDetailScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(headerHazeState),
             contentPadding = PaddingValues(top = 72.dp, bottom = 116.dp),
         ) {
             item {
@@ -3611,10 +4010,20 @@ private fun AlbumDetailScreen(
             onToggleFavorite = onToggleFavorite,
             onSearch = onSearch,
             onSettings = onSettings,
+            hazeState = headerHazeState,
+            hazeProgress = headerHazeProgress,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
 }
+
+@Composable
+private fun navigationHazeStyle(progress: Float = 1f): HazeStyle =
+    HazeStyle(
+        backgroundColor = MaterialTheme.colorScheme.surface.copy(alpha = progress),
+        blurRadius = 24.dp * progress,
+        tint = HazeTint(MaterialTheme.colorScheme.surface.copy(alpha = 0.42f * progress)),
+    )
 
 @Composable
 private fun AlbumTopBar(
@@ -3625,13 +4034,15 @@ private fun AlbumTopBar(
     onToggleFavorite: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
+    hazeState: HazeState = rememberHazeState(),
+    hazeProgress: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(appBackgroundContainerColor())
+                .hazeEffect(state = hazeState, style = navigationHazeStyle(hazeProgress))
                 .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -4007,11 +4418,12 @@ private fun ArtistDetailScreen(
                     color = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
                 ) {
                     Text(
-                        text = stringResource(
-                            R.string.tab_count,
-                            stringResource(tab.labelRes),
-                            if (tab == ArtistDetailTab.Track) artistTracks.size else artistAlbums.size,
-                        ),
+                        text =
+                            stringResource(
+                                R.string.tab_count,
+                                stringResource(tab.labelRes),
+                                if (tab == ArtistDetailTab.Track) artistTracks.size else artistAlbums.size,
+                            ),
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 15.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -4226,6 +4638,7 @@ private fun FolderTab(
     editStartRequest: Int,
     selectAllRequest: Int,
     onEditSelectionChanged: (Int, Boolean) -> Unit,
+    onViewModeChanged: (Boolean) -> Unit = {},
 ) {
     val listState = rememberHomeLazyListState()
     val preferences = rememberSortPreferences()
@@ -4264,6 +4677,7 @@ private fun FolderTab(
             editMode = false
             selectedPaths = emptyList()
         }
+        onViewModeChanged(viewMode == FolderViewMode.Tree)
     }
     LaunchedEffect(editStartRequest) {
         if (editStartRequest > 0 && viewMode == FolderViewMode.Folder && folders.isNotEmpty()) editMode = true
@@ -4659,12 +5073,27 @@ private fun FolderDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    val headerHazeState = rememberHazeState()
+    val headerHazeTarget by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val headerHazeProgress by animateFloatAsState(
+        targetValue = headerHazeTarget,
+        animationSpec = tween(220),
+        label = "folder-header-haze",
+    )
     Column(modifier = modifier) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .background(appBackgroundContainerColor())
+                    .hazeEffect(state = headerHazeState, style = navigationHazeStyle(headerHazeProgress))
                     .padding(start = 8.dp, top = 18.dp, end = 8.dp, bottom = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -4832,12 +5261,12 @@ private fun SortHeader(
                 )
             }
         }
-        DropdownMenu(
+        BouncyDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
             options.forEach { option ->
-                DropdownMenuItem(
+                BouncyDropdownMenuItem(
                     text = {
                         Text(
                             option,
@@ -4885,12 +5314,12 @@ private fun ModeHeader(
             }
             Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
-        DropdownMenu(
+        BouncyDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
             options.forEach { option ->
-                DropdownMenuItem(
+                BouncyDropdownMenuItem(
                     text = {
                         Text(
                             option,
@@ -5091,6 +5520,195 @@ private fun LazyListState.centeredTabIndex(tabCount: Int): Int {
 }
 
 private fun albumSharedKey(albumId: Long): String = "album-art-$albumId"
+
+// Shimmer/Skeleton loading effect
+@Composable
+private fun rememberShimmerBrush(): Brush {
+    val shimmerColors =
+        listOf(
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.2f),
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+        )
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1000f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(1200, easing = LinearEasing),
+            ),
+        label = "shimmer-translate",
+    )
+    return Brush.linearGradient(
+        colors = shimmerColors,
+        start = Offset(translateAnim - 200f, translateAnim - 200f),
+        end = Offset(translateAnim, translateAnim),
+    )
+}
+
+@Composable
+private fun ShimmerBox(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 8.dp,
+) {
+    val brush = rememberShimmerBrush()
+    Box(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(brush),
+    )
+}
+
+@Composable
+private fun ShimmerCard(modifier: Modifier = Modifier) {
+    Column(modifier = modifier.width(150.dp)) {
+        ShimmerBox(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+            cornerRadius = 14.dp,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ShimmerBox(
+            modifier =
+                Modifier
+                    .height(14.dp)
+                    .fillMaxWidth(0.8f),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        ShimmerBox(
+            modifier =
+                Modifier
+                    .height(10.dp)
+                    .fillMaxWidth(0.5f),
+        )
+    }
+}
+
+@Composable
+private fun ShimmerSongCard(modifier: Modifier = Modifier) {
+    Row(modifier = modifier) {
+        ShimmerBox(
+            modifier = Modifier.size(56.dp),
+            cornerRadius = 8.dp,
+        )
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            ShimmerBox(
+                modifier =
+                    Modifier
+                        .height(14.dp)
+                        .fillMaxWidth(0.7f),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            ShimmerBox(
+                modifier =
+                    Modifier
+                        .height(12.dp)
+                        .fillMaxWidth(0.5f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShimmerRow(count: Int = 5) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(count) {
+            ShimmerCard()
+        }
+    }
+}
+
+@Composable
+private fun YouTubeHomeShimmer() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        // Header shimmer
+        ShimmerBox(
+            modifier =
+                Modifier
+                    .height(28.dp)
+                    .fillMaxWidth(0.4f),
+        )
+        // Quick picks shimmer
+        ShimmerRow(count = 5)
+        // Section shimmer
+        ShimmerBox(
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.3f),
+        )
+        ShimmerRow(count = 5)
+        // Another section
+        ShimmerBox(
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.25f),
+        )
+        ShimmerRow(count = 5)
+    }
+}
+
+@Composable
+private fun LibraryShimmer() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        // Section shimmer
+        ShimmerBox(
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.3f),
+        )
+        ShimmerRow(count = 4)
+        // Another section
+        ShimmerBox(
+            modifier =
+                Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.25f),
+        )
+        ShimmerRow(count = 4)
+    }
+}
+
+@Composable
+private fun SearchShimmer() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        repeat(6) {
+            ShimmerSongCard()
+        }
+    }
+}
 
 @Composable
 private fun rememberSortPreferences(): MusicPreferences {
@@ -5852,19 +6470,49 @@ private fun PlaylistEditBottomBar(
                 Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            EditActionButton(Icons.Default.PlayArrow, stringResource(R.string.play), hasSelection, onPlay)
-            EditActionButton(Icons.Default.Add, stringResource(R.string.add), hasSelection, onAdd)
-            if (showShare) {
-                EditActionButton(Icons.Default.Share, stringResource(R.string.share), hasSelection, onShare)
-            }
-            EditActionButton(Icons.Default.Delete, stringResource(R.string.delete), deleteEnabled, onDelete)
-            if (showRename) {
-                EditActionButton(Icons.Default.Edit, stringResource(R.string.rename), renameEnabled, onRename)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                EditActionSlot(true, Icons.Default.PlayArrow, stringResource(R.string.play), hasSelection, onPlay)
+                EditActionSlot(true, Icons.Default.Add, stringResource(R.string.add), hasSelection, onAdd)
+                EditActionSlot(showShare, Icons.Default.Share, stringResource(R.string.share), hasSelection, onShare)
+                EditActionSlot(
+                    true,
+                    Icons.Default.Delete,
+                    stringResource(R.string.delete),
+                    deleteEnabled,
+                    onDelete,
+                )
+                EditActionSlot(
+                    showRename,
+                    Icons.Default.Edit,
+                    stringResource(R.string.rename),
+                    renameEnabled,
+                    onRename,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun RowScope.EditActionSlot(
+    visible: Boolean,
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    if (visible) {
+        EditActionButton(
+            icon = icon,
+            label = label,
+            enabled = enabled,
+            onClick = onClick,
+        )
     }
 }
 
@@ -5876,23 +6524,31 @@ private fun EditActionButton(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.width(64.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconButton(onClick = onClick, enabled = enabled) {
+        Column(
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = enabled, onClick = onClick)
+                    .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Icon(
                 icon,
                 contentDescription = label,
                 tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                 modifier =
                     Modifier
-                        .size(26.dp),
+                        .size(22.dp),
             )
         }
         Text(
-            label,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-            fontSize = 14.sp,
+            text = label,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            fontSize = 11.sp,
         )
     }
 }
@@ -6275,17 +6931,66 @@ private fun SearchEmpty(message: String) {
 }
 
 @Composable
-private fun EmptyPanel(message: String?) {
-    OutlinedCard(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = tabContentContainerColor()),
-        border = BorderStroke(0.dp, Color.Transparent),
+private fun EmptyPanel(
+    message: String?,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
     ) {
-        EmptyInline(message ?: "Nothing found")
+        OutlinedCard(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(28.dp),
+            colors =
+                CardDefaults.outlinedCardColors(
+                    containerColor = tabContentContainerColor(),
+                ),
+            border =
+                BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                ),
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LibraryMusic,
+                        contentDescription = null,
+                        modifier = Modifier.padding(18.dp).size(36.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+
+                Text(
+                    text = message ?: "Nothing found",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+
+                Text(
+                    text = stringResource(R.string.empty_state_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
 

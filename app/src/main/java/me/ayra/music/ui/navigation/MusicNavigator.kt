@@ -30,6 +30,11 @@ class MusicNavigator(
         }
     }
 
+    fun replaceRoot(route: MainRoute) {
+        stack.clear()
+        stack += route
+    }
+
     fun back() {
         if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
@@ -55,6 +60,8 @@ fun rememberMusicNavigator(): MusicNavigator =
 private fun MainRoute.toKey(): String =
     when (this) {
         MainRoute.Home -> "home"
+        MainRoute.Youtube -> "youtube"
+        MainRoute.YoutubeLibrary -> "youtubeLibrary"
         MainRoute.Search -> "search"
         is MainRoute.SearchTracks -> "searchTracks:${Uri.encode(query)}"
         is MainRoute.SearchArtists -> "searchArtists:${Uri.encode(query)}"
@@ -69,11 +76,16 @@ private fun MainRoute.toKey(): String =
         MainRoute.AddTracksToCurrentQueue -> "addTracksToCurrentQueue"
         is MainRoute.AddToPlaylist -> "addToPlaylist:$trackId"
         is MainRoute.AddToTracks -> "addToTracks:${trackIds.joinToString(",")}"
+        is MainRoute.YtmArtist -> "ytmArtist:${Uri.encode(browseId)}"
+        is MainRoute.YtmAlbum -> "ytmAlbum:${Uri.encode(browseId)}"
+        is MainRoute.YtmPlaylist -> "ytmPlaylist:${Uri.encode(browseId)}"
     }
 
 private fun String.toMainRoute(): MainRoute? =
     when {
         this == "home" -> MainRoute.Home
+        this == "youtube" -> MainRoute.Youtube
+        this == "youtubeLibrary" -> MainRoute.YoutubeLibrary
         this == "search" -> MainRoute.Search
         startsWith("searchTracks:") -> MainRoute.SearchTracks(Uri.decode(removePrefix("searchTracks:")))
         startsWith("searchArtists:") -> MainRoute.SearchArtists(Uri.decode(removePrefix("searchArtists:")))
@@ -92,5 +104,8 @@ private fun String.toMainRoute(): MainRoute? =
                 .split(",")
                 .mapNotNull { it.toLongOrNull() },
         )
+        startsWith("ytmArtist:") -> MainRoute.YtmArtist(Uri.decode(removePrefix("ytmArtist:")))
+        startsWith("ytmAlbum:") -> MainRoute.YtmAlbum(Uri.decode(removePrefix("ytmAlbum:")))
+        startsWith("ytmPlaylist:") -> MainRoute.YtmPlaylist(Uri.decode(removePrefix("ytmPlaylist:")))
         else -> null
     }

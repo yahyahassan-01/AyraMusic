@@ -114,6 +114,96 @@ class MusicPreferences(
         preferences.edit().putBoolean(KEY_PAUSE_WHEN_VOLUME_ZERO, value).apply()
     }
 
+    fun loadShowAudioInfo(): Boolean = preferences.getBoolean(KEY_SHOW_AUDIO_INFO, true)
+
+    fun saveShowAudioInfo(value: Boolean) {
+        preferences.edit().putBoolean(KEY_SHOW_AUDIO_INFO, value).apply()
+    }
+
+    fun loadCustomButtonsEnabled(): Boolean = preferences.getBoolean(KEY_CUSTOM_BUTTONS_ENABLED, false)
+
+    fun saveCustomButtonsEnabled(value: Boolean) {
+        preferences.edit().putBoolean(KEY_CUSTOM_BUTTONS_ENABLED, value).apply()
+    }
+
+    fun loadInterfaceButton1(): Int = preferences.getInt(KEY_INTERFACE_BUTTON_1, 0)
+
+    fun saveInterfaceButton1(value: Int) {
+        preferences.edit().putInt(KEY_INTERFACE_BUTTON_1, value).apply()
+    }
+
+    fun loadInterfaceButton2(): Int = preferences.getInt(KEY_INTERFACE_BUTTON_2, 0)
+
+    fun saveInterfaceButton2(value: Int) {
+        preferences.edit().putInt(KEY_INTERFACE_BUTTON_2, value).apply()
+    }
+
+    fun loadFullscreenPlayPause(): Int = preferences.getInt(KEY_FULLSCREEN_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+
+    fun saveFullscreenPlayPause(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_PLAY_PAUSE, value).apply()
+    }
+
+    fun loadFullscreenSeekBack(): Int = preferences.getInt(KEY_FULLSCREEN_SEEK_BACK, android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+
+    fun saveFullscreenSeekBack(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_SEEK_BACK, value).apply()
+    }
+
+    fun loadFullscreenSeekForward(): Int = preferences.getInt(KEY_FULLSCREEN_SEEK_FORWARD, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+
+    fun saveFullscreenSeekForward(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_SEEK_FORWARD, value).apply()
+    }
+
+    fun loadFullscreenNext(): Int = preferences.getInt(KEY_FULLSCREEN_NEXT, android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+
+    fun saveFullscreenNext(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_NEXT, value).apply()
+    }
+
+    fun loadFullscreenPrevious(): Int = preferences.getInt(KEY_FULLSCREEN_PREVIOUS, android.view.KeyEvent.KEYCODE_DPAD_UP)
+
+    fun saveFullscreenPrevious(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_PREVIOUS, value).apply()
+    }
+
+    fun loadFullscreenRandom(): Int = preferences.getInt(KEY_FULLSCREEN_RANDOM, android.view.KeyEvent.KEYCODE_NUMPAD_1)
+
+    fun saveFullscreenRandom(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_RANDOM, value).apply()
+    }
+
+    fun loadFullscreenFavorite(): Int = preferences.getInt(KEY_FULLSCREEN_FAVORITE, android.view.KeyEvent.KEYCODE_NUMPAD_2)
+
+    fun saveFullscreenFavorite(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_FAVORITE, value).apply()
+    }
+
+    fun loadFullscreenLoop(): Int = preferences.getInt(KEY_FULLSCREEN_LOOP, android.view.KeyEvent.KEYCODE_NUMPAD_3)
+
+    fun saveFullscreenLoop(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_LOOP, value).apply()
+    }
+
+    fun loadFullscreenLyric(): Int = preferences.getInt(KEY_FULLSCREEN_LYRIC, android.view.KeyEvent.KEYCODE_NUMPAD_4)
+
+    fun saveFullscreenLyric(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_LYRIC, value).apply()
+    }
+
+    fun loadFullscreenAddTo(): Int = preferences.getInt(KEY_FULLSCREEN_ADD_TO, android.view.KeyEvent.KEYCODE_NUMPAD_5)
+
+    fun saveFullscreenAddTo(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_ADD_TO, value).apply()
+    }
+
+    fun loadFullscreenMenu(): Int = preferences.getInt(KEY_FULLSCREEN_MENU, android.view.KeyEvent.KEYCODE_NUMPAD_6)
+
+    fun saveFullscreenMenu(value: Int) {
+        preferences.edit().putInt(KEY_FULLSCREEN_MENU, value).apply()
+    }
+
     fun loadHiddenFolders(): Set<String> = preferences.getStringSet(KEY_HIDDEN_FOLDERS, emptySet()).orEmpty()
 
     fun saveHiddenFolders(value: Set<String>) {
@@ -225,6 +315,21 @@ class MusicPreferences(
         private const val KEY_CROSSFADE_SECONDS = "crossfade_seconds"
         private const val KEY_FANCY_PLAYER_ENABLED = "fancy_player_enabled"
         private const val KEY_FANCY_BACKGROUND_ENABLED = "fancy_background_enabled"
+        private const val KEY_SHOW_AUDIO_INFO = "show_audio_info"
+        private const val KEY_CUSTOM_BUTTONS_ENABLED = "custom_buttons_enabled"
+        private const val KEY_INTERFACE_BUTTON_1 = "interface_button_1"
+        private const val KEY_INTERFACE_BUTTON_2 = "interface_button_2"
+        private const val KEY_FULLSCREEN_PLAY_PAUSE = "fullscreen_play_pause"
+        private const val KEY_FULLSCREEN_SEEK_BACK = "fullscreen_seek_back"
+        private const val KEY_FULLSCREEN_SEEK_FORWARD = "fullscreen_seek_forward"
+        private const val KEY_FULLSCREEN_NEXT = "fullscreen_next"
+        private const val KEY_FULLSCREEN_PREVIOUS = "fullscreen_previous"
+        private const val KEY_FULLSCREEN_RANDOM = "fullscreen_random"
+        private const val KEY_FULLSCREEN_FAVORITE = "fullscreen_favorite"
+        private const val KEY_FULLSCREEN_LOOP = "fullscreen_loop"
+        private const val KEY_FULLSCREEN_LYRIC = "fullscreen_lyric"
+        private const val KEY_FULLSCREEN_ADD_TO = "fullscreen_add_to"
+        private const val KEY_FULLSCREEN_MENU = "fullscreen_menu"
         private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
         private const val KEY_LAST_FOLDER_TREE_PATH = "last_folder_tree_path"
         private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"

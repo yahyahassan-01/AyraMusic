@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -31,7 +32,11 @@ class HybridPlayer(
     private val applicationHandler = Handler(looper)
     private val preferences = MusicPreferences(appContext)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val exoPlayer = ExoPlayer.Builder(appContext).setLooper(looper).build()
+    private val exoPlayer =
+        ExoPlayer.Builder(appContext)
+            .setLooper(looper)
+            .setMediaSourceFactory(me.ayra.music.ytm.createYtmMediaSourceFactory(appContext))
+            .build()
     private val vgmPlayer: Player? = createVgmPlayer(looper)
     private val stateLock = Any()
     private val settingsListener =
@@ -71,16 +76,20 @@ class HybridPlayer(
         }
 
     private val audioFocusRequest =
-        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(
-                android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build(),
-            )
-            .setAcceptsDelayedFocusGain(false)
-            .setOnAudioFocusChangeListener(audioFocusChangeListener, applicationHandler)
-            .build()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener(audioFocusChangeListener, applicationHandler)
+                .build()
+        } else {
+            null
+        }
 
     private val noisyReceiver =
         object : BroadcastReceiver() {
@@ -91,21 +100,22 @@ class HybridPlayer(
             }
         }
 
-    private val childListener = object : Player.Listener {
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            maybeAdvanceAfterEnded(playbackState)
-            invalidateStateOnApplicationThread()
+    private val childListener =
+        object : Player.Listener {
+            override fun onEvents(
+                player: Player,
+                events: Player.Events,
+            ) {
+                if (released || player !== activePlayer) return
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                    maybeAdvanceAfterEnded(player.playbackState)
+                }
+                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && !player.isPlaying && !player.playWhenReady && playWhenReady) {
+                    playWhenReady = false
+                }
+                invalidateStateOnApplicationThread()
+            }
         }
-
-        override fun onIsPlayingChanged(isPlaying: Boolean) = invalidateStateOnApplicationThread()
-
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            activePlayer?.let { this@HybridPlayer.playWhenReady = it.playWhenReady }
-            invalidateStateOnApplicationThread()
-        }
-
-        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = invalidateStateOnApplicationThread()
-    }
 
     init {
         exoPlayer.setAudioAttributes(musicAudioAttributes(), true)
@@ -142,6 +152,7 @@ class HybridPlayer(
             .setShuffleModeEnabled(shuffleModeEnabled)
             .setVolume(volume)
             .setPlaybackParameters(playbackParameters)
+            .setPlayerError(currentPlayer?.playerError)
             .build()
     }
 
@@ -314,6 +325,7 @@ class HybridPlayer(
     override fun handleRelease(): ListenableFuture<Any> {
         if (!released) {
             released = true
+            activePlayer = null
             exoPlayer.removeListener(childListener)
             vgmPlayer?.removeListener(childListener)
             preferences.unregisterSettingsListener(settingsListener)
@@ -327,10 +339,12 @@ class HybridPlayer(
     private fun openCurrentItem() {
         val item = synchronized(stateLock) { playlist.getOrNull(currentIndex) } ?: return
         val nextPlayer = playerFor(item)
+        Log.d(TAG, "openCurrentItem uri=${item.localConfiguration?.uri} player=${nextPlayer.javaClass.simpleName}")
         if (nextPlayer !== activePlayer) {
-            if (activePlayer === vgmPlayer) abandonVgmAudioFocus()
-            activePlayer?.stop()
+            val previousPlayer = activePlayer
             activePlayer = nextPlayer
+            if (previousPlayer === vgmPlayer) abandonVgmAudioFocus()
+            previousPlayer?.stop()
             clearSuppression()
             resumeAfterAudioFocusGain = false
         } else {
@@ -357,8 +371,9 @@ class HybridPlayer(
     }
 
     private fun stopChildren() {
-        activePlayer?.stop()
+        val player = activePlayer
         activePlayer = null
+        player?.stop()
         playWhenReady = false
         clearSuppression()
         resumeAfterAudioFocusGain = false
@@ -380,11 +395,25 @@ class HybridPlayer(
         player.play()
     }
 
+    @Suppress("DEPRECATION")
     private fun requestVgmAudioFocus(): Boolean =
-        audioManager.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && audioFocusRequest != null) {
+            audioManager.requestAudioFocus(audioFocusRequest!!) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            audioManager.requestAudioFocus(
+                audioFocusChangeListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN,
+            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
 
+    @Suppress("DEPRECATION")
     private fun abandonVgmAudioFocus() {
-        audioManager.abandonAudioFocusRequest(audioFocusRequest)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && audioFocusRequest != null) {
+            audioManager.abandonAudioFocusRequest(audioFocusRequest!!)
+        } else {
+            audioManager.abandonAudioFocus(audioFocusChangeListener)
+        }
         unregisterNoisyReceiver()
     }
 
@@ -459,6 +488,10 @@ class HybridPlayer(
             adapterClass
                 .getConstructor(Context::class.java, settingsClass, Looper::class.java)
                 .newInstance(appContext, settings, looper) as Player
+        }.onSuccess {
+            Log.d(TAG, "VGM player created")
+        }.onFailure { error ->
+            Log.e(TAG, "Unable to create VGM player", error)
         }.getOrNull()
     }
 
@@ -567,6 +600,7 @@ class HybridPlayer(
     }
 
     private companion object {
+        const val TAG = "HybridPlayer"
         val AVAILABLE_COMMANDS: Player.Commands = Player.Commands.Builder()
             .add(Player.COMMAND_PLAY_PAUSE)
             .add(Player.COMMAND_PREPARE)

@@ -44,6 +44,8 @@ data class TrackEntity(
     val lastModifiedMs: Long,
     @ColumnInfo(name = "size_bytes")
     val sizeBytes: Long,
+    @ColumnInfo(name = "path")
+    val path: String,
 )
 
 @Entity(
@@ -161,4 +163,5 @@ data class VgmMetadataEntity(
 object LibrarySource {
     const val MediaStore = "mediastore"
     const val Vgm = "vgm"
+    const val Ytm = "ytm"
 }

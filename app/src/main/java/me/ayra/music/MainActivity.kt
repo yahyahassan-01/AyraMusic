@@ -1,6 +1,7 @@
 package me.ayra.music
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentName
@@ -9,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.media.AudioManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -19,6 +21,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
+import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -27,12 +32,18 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,8 +58,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -61,8 +75,11 @@ import coil3.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -87,17 +104,27 @@ import me.ayra.music.lyrics.LyricsRepository
 import me.ayra.music.ui.home.HomeTab
 import me.ayra.music.ui.home.MainScreen
 import me.ayra.music.ui.navigation.MainRoute
+import me.ayra.music.ui.navigation.isMainTab
 import me.ayra.music.ui.navigation.rememberMusicNavigator
 import me.ayra.music.ui.player.PlayerSheet
 import me.ayra.music.ui.theme.MusicTheme
 import me.ayra.music.ui.theme.ThemeMode
+import me.ayra.music.ui.settings.AppUpdateBannerState
+import me.ayra.music.ui.settings.AppUpdateDialog
+import me.ayra.music.ui.settings.AppUpdateInfo
+import me.ayra.music.ui.settings.AppUpdateRepository
+import me.ayra.music.ui.settings.LocalAppUpdateBannerState
+import me.ayra.music.util.AppEvents
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.ytm.YtmFeature
+import me.ayra.music.ytm.YtmPlaybackMetadata
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
 const val EXTRA_OPEN_FULLSCREEN_PLAYER = "me.ayra.music.extra.OPEN_FULLSCREEN_PLAYER"
+val MINI_PLAYER_HEIGHT = 70.dp
 
 class MainActivity : ComponentActivity() {
     private var openPlayerRequest by mutableIntStateOf(0)
@@ -107,6 +134,28 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         consumeOpenPlayerIntent(intent)
         enableEdgeToEdge()
+        // For legacy SDK < 23, manually set statusbar color based on app theme settings
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            val preferences = MusicPreferences(this)
+            val themeMode = ThemeMode.entries.firstOrNull { it.name == preferences.loadThemeMode() } ?: ThemeMode.Auto
+            val isDarkTheme =
+                when (themeMode) {
+                    ThemeMode.Auto -> {
+                        resources.configuration.uiMode and
+                            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                            android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    }
+
+                    ThemeMode.Light -> {
+                        false
+                    }
+
+                    ThemeMode.Dark -> {
+                        true
+                    }
+                }
+            window.statusBarColor = if (isDarkTheme) 0xFF121212.toInt() else 0xFFFFFFFF.toInt()
+        }
         setContent {
             val preferences = remember(this) { MusicPreferences(this) }
             var themeMode by remember {
@@ -148,6 +197,35 @@ class MainActivity : ComponentActivity() {
         consumeOpenPlayerIntent(intent)
     }
 
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        AppEvents.buttonPressed(
+            AppEvents.CapturedButton(
+                keyCode = event.keyCode,
+                scanCode = event.scanCode,
+            ),
+        )
+        return super.dispatchKeyEvent(event)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onKeyDown(
+        keyCode: Int,
+        event: android.view.KeyEvent?,
+    ): Boolean {
+        // Fire event for settings screen to capture button
+        me.ayra.music.util.AppEvents
+            .buttonPressed(AppEvents.CapturedButton(event?.keyCode ?: return true, event.scanCode))
+
+        // Handle fullscreen player buttons if custom buttons are enabled
+        val preferences = MusicPreferences(this)
+        if (preferences.loadCustomButtonsEnabled()) {
+            // Handle button actions based on settings
+        }
+
+        return super.onKeyDown(keyCode, event)
+    }
+
     private fun consumeOpenPlayerIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_FULLSCREEN_PLAYER, false) == true) {
             openPlayerRequest += 1
@@ -176,9 +254,14 @@ data class Track(
     val year: Int = 0,
     val dateAddedMs: Long = 0L,
     val audioInfo: AudioInfo? = null,
+    val artworkUri: Uri? = null,
+    val path: String? = null,
 ) {
-    val albumArtUri: Uri
-        get() = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
+    val albumArtUri: Uri?
+        get() =
+            artworkUri ?: albumId.takeIf { it != 0L }?.let {
+                ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), it)
+            }
 }
 
 data class AudioInfo(
@@ -236,6 +319,10 @@ object FavoriteType {
     const val Folder = "folder"
     const val Album = "album"
     const val Playlist = "playlist"
+    const val YtmTrack = "ytm_track"
+    const val YtmAlbum = "ytm_album"
+    const val YtmArtist = "ytm_artist"
+    const val YtmPlaylist = "ytm_playlist"
 }
 
 data class LibraryState(
@@ -287,8 +374,10 @@ data class LibraryState(
 data class PlayerState(
     val currentTrack: Track? = null,
     val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
     val durationMs: Long = 0L,
     val positionMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queue: List<Track> = emptyList(),
@@ -309,6 +398,12 @@ class MusicViewModel(
     private var loadingLyricsTrackId: Long? = null
     private var loadedLyricsTrackId: Long? = null
     private var pendingExternalUri: Uri? = null
+    private val ytmMetadataByTrackId = mutableMapOf<Long, YtmPlaybackMetadata>()
+    private val ytmMetadataObserver: (YtmPlaybackMetadata) -> Unit = { metadata ->
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            applyYtmPlaybackMetadata(metadata)
+        }
+    }
     private val settingsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
@@ -323,8 +418,16 @@ class MusicViewModel(
     private val _playerState = MutableStateFlow(PlayerState())
     val playerState: StateFlow<PlayerState> = _playerState.asStateFlow()
 
+    private val rescanLibraryObserver: (Unit) -> Unit = {
+        viewModelScope.launch(Dispatchers.Main) {
+            loadLibrary(_library.value.permissionGranted)
+        }
+    }
+
     init {
         preferences.registerSettingsListener(settingsListener)
+        AppEvents.ytmPlaybackMetadata += ytmMetadataObserver
+        AppEvents.rescanLibrary += rescanLibraryObserver
         connectController(application)
         viewModelScope.launch {
             while (true) {
@@ -389,6 +492,9 @@ class MusicViewModel(
                 )
             }
     }
+
+    private val _importResult = MutableSharedFlow<Boolean>()
+    val importResult: SharedFlow<Boolean> = _importResult.asSharedFlow()
 
     fun loadLibrary(permissionGranted: Boolean) {
         _library.update {
@@ -521,6 +627,27 @@ class MusicViewModel(
         publishPlayerState()
     }
 
+    fun playYtmTrack(
+        song: me.ayra.music.ytm.YtmSong,
+        queue: List<me.ayra.music.ytm.YtmSong> = listOf(song),
+    ): Boolean {
+        val context = getApplication<Application>()
+        if (!me.ayra.music.ytm.YtmFeature
+                .isEnabled(context)
+        ) {
+            return false
+        }
+        val player = controller ?: return false
+        val ytmTracks = queue.map { it.toLocalTrack() }
+        val startIndex = queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        player.setMediaItems(ytmTracks.map { it.toMediaItem() }, startIndex, 0L)
+        player.prepare()
+        player.play()
+        _playerState.update { it.copy(queue = ytmTracks, currentTrack = ytmTracks.getOrNull(startIndex)) }
+        publishPlayerState()
+        return true
+    }
+
     fun togglePlayPause() {
         val player = controller ?: return
         if (player.mediaItemCount == 0) return
@@ -568,6 +695,26 @@ class MusicViewModel(
         player.shuffleModeEnabled = enabled
         preferences.saveShuffleEnabled(enabled)
         _playerState.update { it.copy(shuffle = enabled) }
+    }
+
+    private fun applyYtmPlaybackMetadata(metadata: YtmPlaybackMetadata) {
+        val trackId = stableYtmTrackId(metadata.videoId)
+        ytmMetadataByTrackId[trackId] = metadata
+        var updatedTrack: Track? = null
+        _playerState.update { state ->
+            val updatedQueue =
+                state.queue.map { track ->
+                    if (track.id == trackId) {
+                        track.withYtmMetadata(metadata).also { updatedTrack = it }
+                    } else {
+                        track
+                    }
+                }
+            state.copy(
+                queue = updatedQueue,
+                currentTrack = state.currentTrack?.takeIf { it.id != trackId } ?: updatedTrack ?: state.currentTrack,
+            )
+        }
     }
 
     private fun recordTrackPlayed(trackId: Long) {
@@ -629,6 +776,28 @@ class MusicViewModel(
 
     fun toggleFavorite(trackId: Long) {
         toggleFavoriteItem(FavoriteType.Track, trackId.toString())
+    }
+
+    fun toggleYtmLike(videoId: String): Boolean {
+        val context = getApplication<Application>()
+        val accountRepository =
+            me.ayra.music.ytm
+                .YtmAccountRepository(context)
+        val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
+        if (cookie.isBlank()) return false
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val repo =
+                me.ayra.music.ytm
+                    .YtmRepository(context)
+            val isLiked = repo.isVideoLiked(videoId, cookie)
+            if (isLiked) {
+                repo.removeFromLiked(videoId, cookie)
+            } else {
+                repo.addToLiked(videoId, cookie)
+            }
+        }
+        return true
     }
 
     fun toggleFavoriteItem(
@@ -786,28 +955,40 @@ class MusicViewModel(
     }
 
     fun importPlaylist(uri: Uri) {
+        Log.d("Import", "Importing playlist from $uri")
         viewModelScope.launch {
-            val imported =
-                withContext(Dispatchers.IO) {
-                    val app = getApplication<Application>()
-                    val text =
-                        app.contentResolver
-                            .openInputStream(uri)
-                            ?.use { input ->
-                                input.bufferedReader().use { it.readText() }
-                            }.orEmpty()
-                    parseImportedPlaylists(uri, text, _library.value.allTracks.ifEmpty { _library.value.tracks })
-                }
-            if (imported.isEmpty()) return@launch
-            imported.forEach { playlist ->
-                if (playlist.tracks.isNotEmpty()) {
-                    libraryScanner.createPlaylist(playlist.name, playlist.tracks)
-                }
-            }
-            val visibleTracks = _library.value.tracks
-            _library.update { state ->
-                state.copy(playlists = libraryScanner.buildPlaylists(visibleTracks))
-            }
+            val result =
+                runCatching {
+                    val imported =
+                        withContext(Dispatchers.IO) {
+                            val app = getApplication<Application>()
+                            val text =
+                                app.contentResolver
+                                    .openInputStream(uri)
+                                    ?.use { input ->
+                                        input.bufferedReader().use { it.readText() }
+                                    }.orEmpty()
+                            parseImportedPlaylists(uri, text, _library.value.allTracks.ifEmpty { _library.value.tracks })
+                        }
+                    Log.d("Import", "Parsed: $imported")
+                    if (imported.isEmpty()) {
+                        Log.d("Import", "Imported is empty, exit")
+                        false
+                    } else {
+                        imported.forEach { playlist ->
+                            if (playlist.tracks.isNotEmpty()) {
+                                libraryScanner.createPlaylist(playlist.name, playlist.tracks)
+                                Log.d("Import", "Playlist created ${playlist.name} and added ${playlist.tracks.size} tracks")
+                            }
+                        }
+                        val visibleTracks = _library.value.tracks
+                        _library.update { state ->
+                            state.copy(playlists = libraryScanner.buildPlaylists(visibleTracks))
+                        }
+                        true
+                    }
+                }.getOrDefault(false)
+            _importResult.emit(result)
         }
     }
 
@@ -819,26 +1000,29 @@ class MusicViewModel(
             _playerState.value.queue
                 .takeIf { it.isNotEmpty() }
                 ?: controllerQueueFromLibrary(_library.value.tracks)
+        val hydratedQueue = queue.map { it.withCachedYtmMetadata() }
         val currentTrack =
-            queue.getOrNull(player.currentMediaItemIndex)
+            hydratedQueue.getOrNull(player.currentMediaItemIndex)
                 ?: player.currentMediaItem
                     ?.mediaId
                     ?.toLongOrNull()
                     ?.let { mediaId -> _library.value.tracks.firstOrNull { it.id == mediaId } }
         if (currentTrack != null && currentTrack.id != lastSavedTrackId) {
             preferences.saveLastTrackId(currentTrack.id)
-            if (queue.isNotEmpty()) saveLastQueue(queue)
+            if (hydratedQueue.isNotEmpty()) saveLastQueue(hydratedQueue)
             lastSavedTrackId = currentTrack.id
         }
         _playerState.update {
             it.copy(
                 currentTrack = currentTrack,
                 isPlaying = player.isPlaying,
+                isBuffering = player.playbackState == Player.STATE_BUFFERING,
                 durationMs = player.duration.takeIf { duration -> duration > 0 } ?: currentTrack?.durationMs ?: 0L,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
+                bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
                 shuffle = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode,
-                queue = queue,
+                queue = hydratedQueue,
                 lyrics = if (currentTrack?.id == it.currentTrack?.id) it.lyrics else null,
                 lyricsLoading = if (currentTrack?.id == it.currentTrack?.id) it.lyricsLoading else false,
             )
@@ -918,8 +1102,20 @@ class MusicViewModel(
             }
     }
 
+    private fun Track.withCachedYtmMetadata(): Track = ytmMetadataByTrackId[id]?.let { metadata -> withYtmMetadata(metadata) } ?: this
+
+    private fun Track.withYtmMetadata(metadata: YtmPlaybackMetadata): Track =
+        copy(
+            title = metadata.title?.takeIf(String::isNotBlank) ?: title,
+            artist = metadata.artist?.takeIf(String::isNotBlank) ?: artist,
+            durationMs = metadata.durationMs.takeIf { it > 0L } ?: durationMs,
+            artworkUri = metadata.thumbnailUrl?.takeIf(String::isNotBlank)?.let(Uri::parse) ?: artworkUri,
+        )
+
     override fun onCleared() {
         preferences.unregisterSettingsListener(settingsListener)
+        AppEvents.ytmPlaybackMetadata -= ytmMetadataObserver
+        AppEvents.rescanLibrary -= rescanLibraryObserver
         controller?.release()
         controller = null
         controllerFuture?.let(MediaController::releaseFuture)
@@ -942,6 +1138,27 @@ private fun Track.toMediaItem(): MediaItem =
                 .setArtworkUri(albumArtUri)
                 .build(),
         ).build()
+
+private fun me.ayra.music.ytm.YtmSong.toLocalTrack(): Track {
+    val videoId = videoId ?: id
+    return Track(
+        id = stableYtmTrackId(videoId),
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        uri = Uri.parse("ytm://$videoId"),
+        albumId = 0L,
+        folder = "YouTube Music",
+        artworkUri = thumbnailUrl?.let(Uri::parse),
+    )
+}
+
+private fun stableYtmTrackId(videoId: String): Long {
+    var hash = 1125899906842597L
+    videoId.forEach { hash = 31 * hash + it.code }
+    return hash and Long.MAX_VALUE
+}
 
 private fun Context.trackFromExternalUri(uri: Uri): Track {
     val displayName =
@@ -989,10 +1206,29 @@ private fun parseImportedPlaylists(
             ?.substringAfterLast('/')
             ?.substringBeforeLast('.')
             ?.ifBlank { null } ?: "Imported playlist"
-    return if (text.trimStart().startsWith("{")) {
-        parseAmsPlaylists(text, name, libraryTracks)
-    } else {
-        listOf(ImportedPlaylist(name, resolvePlaylistEntries(text.readM3uEntries(), libraryTracks)))
+
+    if (text.startsWith("#EXTM3U")) {
+        Log.d("Import", "EXTM3U detected")
+        return listOf(ImportedPlaylist(name, resolvePlaylistEntries(text.readM3uEntries(), emptyMap(), libraryTracks)))
+    }
+
+    val root = JSONObject(text)
+    Log.d("Import", "JSON is $root")
+    return when {
+        root.has("members") -> {
+            Log.d("Import", "Samsung music playlist detected")
+            parseSamsungPlaylist(text, name, libraryTracks)
+        }
+
+        root.has("playlists") -> {
+            Log.d("Import", "Ayra music playlist detected")
+            parseAmsPlaylists(text, name, libraryTracks)
+        }
+
+        else -> {
+            Log.d("Import", "Not detected any supported playlist file")
+            listOf()
+        }
     }
 }
 
@@ -1028,9 +1264,44 @@ private fun JSONObject.toImportedPlaylist(
         }
     return ImportedPlaylist(
         name = optString("name").ifBlank { fallbackName },
-        tracks = resolvePlaylistEntries(references, libraryTracks),
+        tracks = resolvePlaylistEntries(references, emptyMap(), libraryTracks),
     )
 }
+
+private fun parseSamsungPlaylist(
+    text: String,
+    fallbackName: String,
+    libraryTracks: List<Track>,
+): List<ImportedPlaylist> =
+    runCatching {
+        val root = JSONObject(text)
+
+        val members =
+            root.optJSONArray("members")
+                ?: return emptyList()
+
+        // Extract entries with title info for title-based matching
+        val entriesWithTitles =
+            (0 until members.length())
+                .mapNotNull { index ->
+                    members.optJSONObject(index)
+                }.sortedBy {
+                    it.optInt("order", Int.MAX_VALUE)
+                }.mapNotNull { member ->
+                    val path = member.optString("info").takeIf(String::isNotBlank)
+                    val title = member.optString("title").takeIf(String::isNotBlank)
+                    if (path != null) Pair(path, title) else null
+                }
+
+        val entries = entriesWithTitles.map { it.first }
+
+        listOf(
+            ImportedPlaylist(
+                name = root.optString("name").ifBlank { fallbackName },
+                tracks = resolvePlaylistEntries(entries, entriesWithTitles.associate { it.first to (it.second ?: "") }, libraryTracks),
+            ),
+        )
+    }.getOrDefault(emptyList())
 
 private fun String.readM3uEntries(): List<String> =
     lineSequence()
@@ -1040,19 +1311,79 @@ private fun String.readM3uEntries(): List<String> =
 
 private fun resolvePlaylistEntries(
     entries: List<String>,
+    titlesByPath: Map<String, String> = emptyMap(),
     libraryTracks: List<Track>,
 ): List<Track> {
+    Log.d("Import", "libraryTracks size=${libraryTracks.size}")
+
+    libraryTracks.reversed().take(10).forEach {
+        Log.d("Import", "track=${it.title}")
+        Log.d("Import", "path=${it.path}")
+    }
+
     val byUri = libraryTracks.associateBy { it.uri.toString() }
-    val byPath = libraryTracks.mapNotNull { track -> track.uri.path?.let { it to track } }.toMap()
-    val byName = libraryTracks.associateBy { it.title.lowercase(Locale.ROOT) }
+    val byPath =
+        libraryTracks.associateBy {
+            it.path
+                ?.replace('\\', '/')
+                ?.lowercase(Locale.ROOT)
+        }
+
+    // Also index by URI path for content:// URIs
+    val byUriPath =
+        libraryTracks.associateBy {
+            it.uri.path
+                ?.replace('\\', '/')
+                ?.lowercase(Locale.ROOT)
+        }
+
+    // Also index by title for title-based matching
+    val byTitle =
+        libraryTracks.associateBy {
+            it.title.lowercase(Locale.ROOT)
+        }
+
     return entries
         .mapNotNull { raw ->
-            val normalized = raw.replace('\\', '/')
+            val normalized = normalizePlaylistPath(raw)
+            Log.d("Import", "lookup=$normalized")
+
             byUri[raw]
                 ?: byPath[normalized]
-                ?: libraryTracks.firstOrNull { it.uri.path?.replace('\\', '/') == normalized }
-                ?: byName[File(normalized).nameWithoutExtension.lowercase(Locale.ROOT)]
+                ?: byUriPath[normalized]
+                ?: titlesByPath[normalized]?.let { title -> byTitle[title.lowercase(Locale.ROOT)] }
+                ?: byTitle[File(normalized).nameWithoutExtension]
         }.distinctBy { it.id }
+}
+
+private fun normalizePlaylistPath(path: String): String {
+    var p = path.replace('\\', '/').lowercase(Locale.ROOT)
+
+    while (p.startsWith("../")) {
+        p = p.removePrefix("../")
+    }
+
+    p = p.removePrefix("./")
+
+    p = p.removePrefix("file://")
+
+    if (p.startsWith("content://")) {
+        return p
+    }
+
+    if (p.startsWith("/storage/")) {
+        return p
+    }
+
+    if (Regex("^[a-z0-9]{4}-[a-z0-9]{4}/").containsMatchIn(p)) {
+        return "/storage/$p"
+    }
+
+    if (p.startsWith("music/")) {
+        return "/storage/emulated/0/$p"
+    }
+
+    return "/storage/emulated/0/$p"
 }
 
 private fun exportCustomPlaylists(playlists: List<PlaylistGroup>): String {
@@ -1398,14 +1729,12 @@ class LibraryScanner(
         customPlaylistsCache = dao.loadCustomPlaylists(dao.loadTracks().map { it.toTrack() })
     }
 
-    fun buildPlaylists(tracks: List<Track>): List<PlaylistGroup> {
-        if (tracks.isEmpty()) return emptyList()
-        return customPlaylistsCache.filter { playlist -> playlist.tracks.any { track -> track in tracks } } +
+    fun buildPlaylists(tracks: List<Track>): List<PlaylistGroup> =
+        customPlaylistsCache +
             listOf(
                 PlaylistGroup("recently-added", "Recently added", tracks.take(50), tracks.firstOrNull()?.albumArtUri),
                 PlaylistGroup("most-played", "Most played", tracks.sortedBy { it.title }.take(50), tracks.getOrNull(1)?.albumArtUri),
             )
-    }
 }
 
 private suspend fun LibraryDao.loadCustomPlaylists(tracks: List<Track>): List<PlaylistGroup> {
@@ -1452,6 +1781,7 @@ class MediaStoreScanner(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Audio.Media.RELATIVE_PATH)
                 @Suppress("DEPRECATION")
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) add(MediaStore.Audio.Media.DATA)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.MediaColumns.VOLUME_NAME)
             }.toTypedArray()
 
         val scanned = mutableListOf<ScannedTrack>()
@@ -1474,6 +1804,8 @@ class MediaStoreScanner(
                 val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val dateModifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
                 val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+                val displayNameColumn =
+                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                 val relativePathColumn =
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -1482,37 +1814,66 @@ class MediaStoreScanner(
                         cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                     }
 
+                val batch = mutableListOf<ScannedTrack>()
+
                 while (cursor.moveToNext()) {
+                    val relative =
+                        cursor.getStringOrNull(relativePathColumn).orEmpty()
+
+                    val displayName =
+                        cursor.getStringOrNull(displayNameColumn).orEmpty()
+
+                    val fullPath = cursor.resolvePath(relative, displayName)
+
                     val id = cursor.getLong(idColumn)
                     val uri = ContentUris.withAppendedId(collection, id)
                     val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Unknown title"
                     val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Unknown artist"
                     val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Unknown album"
-                    val folder = cursor.getStringOrNull(relativePathColumn)?.trimEnd('/') ?: "Music"
+                    val folder =
+                        relative
+                            .trimEnd('/')
+                            .ifBlank { "Music" }
                     val trackMetadata = cursor.getInt(trackNumberColumn).toTrackMetadata()
+                    val track =
+                        Track(
+                            id = id,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            durationMs = cursor.getLong(durationColumn).coerceAtLeast(0L),
+                            uri = uri,
+                            albumId = cursor.getLong(albumIdColumn),
+                            folder = folder,
+                            trackNumber = trackMetadata.trackNumber,
+                            discNumber = trackMetadata.discNumber,
+                            year = cursor.getInt(yearColumn).takeIf { it > 0 } ?: 0,
+                            dateAddedMs = cursor.getLong(dateAddedColumn).coerceAtLeast(0L) * 1_000L,
+                            path = fullPath,
+                        )
+
                     val rawTrack =
                         ScannedTrack(
-                            track =
-                                Track(
-                                    id = id,
-                                    title = title,
-                                    artist = artist,
-                                    album = album,
-                                    durationMs = cursor.getLong(durationColumn).coerceAtLeast(0L),
-                                    uri = uri,
-                                    albumId = cursor.getLong(albumIdColumn),
-                                    folder = folder,
-                                    trackNumber = trackMetadata.trackNumber,
-                                    discNumber = trackMetadata.discNumber,
-                                    year = cursor.getInt(yearColumn).takeIf { it > 0 } ?: 0,
-                                    dateAddedMs = cursor.getLong(dateAddedColumn).coerceAtLeast(0L) * 1_000L,
-                                ),
-                            cacheKey = uri.toString(),
+                            track = track,
+                            cacheKey = fullPath ?: uri.toString(),
                             source = LibrarySource.MediaStore,
                             lastModifiedMs = cursor.getLong(dateModifiedColumn).coerceAtLeast(0L) * 1_000L,
                             sizeBytes = cursor.getLong(sizeColumn).coerceAtLeast(0L),
                         )
-                    scanned += listOf(rawTrack).reuseUnchangedCache(dao).first()
+
+                    batch += rawTrack
+
+                    if (batch.size >= 100) {
+                        val resolved = batch.reuseUnchangedCache(dao)
+                        scanned += resolved
+                        onPartial(scanned.toList())
+                        batch.clear()
+                    }
+                }
+
+                if (batch.isNotEmpty()) {
+                    val resolved = batch.reuseUnchangedCache(dao)
+                    scanned += resolved
                     onPartial(scanned.toList())
                 }
             }
@@ -1534,13 +1895,63 @@ class MediaStoreScanner(
                 cachedTrack.dateAddedMs == scanned.track.dateAddedMs
             ) {
                 val audioInfo = cachedAudioInfo[cachedTrack.trackId]
-                scanned.copy(track = cachedTrack.toTrack(audioInfo), audioInfo = audioInfo)
+                val copied = scanned.track.copy(audioInfo = audioInfo)
+                println("before=${scanned.track.path}")
+                println("after=${copied.path}")
+                scanned.copy(track = copied, audioInfo = audioInfo)
             } else {
                 val audioInfo = context.extractAudioInfo(scanned.track, scanned.source)
-                scanned.copy(track = scanned.track.copy(audioInfo = audioInfo), audioInfo = audioInfo)
+                val copied = scanned.track.copy(audioInfo = audioInfo)
+                scanned.copy(track = copied, audioInfo = audioInfo)
             }
         }
     }
+
+    private fun Cursor.resolvePath(
+        relative: String,
+        displayName: String,
+    ): String? {
+        val dataIndex = getColumnIndex(MediaStore.Audio.Media.DATA)
+
+        if (dataIndex >= 0) {
+            getString(dataIndex)
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    Log.d("SCAN", "DATA=$it")
+                    return it.normalizePath()
+                }
+        }
+
+        if (Build.VERSION.SDK_INT >= 29) {
+            val volume =
+                getString(
+                    getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME),
+                )
+
+            Log.d("SCAN", "VOLUME=$volume")
+
+            val root =
+                if (volume == MediaStore.VOLUME_EXTERNAL_PRIMARY) {
+                    "/storage/emulated/0"
+                } else {
+                    "/storage/$volume"
+                }
+
+            Log.d(
+                "SCAN",
+                "volume=$root relative=$relative full=${"$root/${relative.trimEnd('/')}/$displayName"}",
+            )
+            return "$root/${relative.trimEnd('/')}/$displayName"
+                .normalizePath()
+        }
+
+        return null
+    }
+
+    private fun String.normalizePath() =
+        replace('\\', '/')
+            .replace(Regex("/+"), "/")
+            .lowercase(Locale.ROOT)
 }
 
 private fun List<Track>.filterVisible(hiddenFolders: Set<String>): List<Track> {
@@ -1698,12 +2109,16 @@ class VgmFileScanner(
         scanRoots().forEach { root ->
             root.walkReadableFiles { file ->
                 if (!file.isVgmFile()) return@walkReadableFiles
-                scanned += file.toScannedTrack(dao)
-                onPartial(
-                    scanned
-                        .distinctBy { it.track.uri }
-                        .sortedWith(compareBy({ it.track.folder.lowercase(Locale.ROOT) }, { it.track.title.lowercase(Locale.ROOT) })),
-                )
+                try {
+                    scanned += file.toScannedTrack(dao)
+                    onPartial(
+                        scanned
+                            .distinctBy { it.track.uri }
+                            .sortedWith(compareBy({ it.track.folder.lowercase(Locale.ROOT) }, { it.track.title.lowercase(Locale.ROOT) })),
+                    )
+                } catch (e: Exception) {
+                    Log.e("VgmFileScanner", "Failed to scan ${file.absolutePath}", e)
+                }
             }
         }
         return scanned
@@ -1786,7 +2201,7 @@ class VgmFileScanner(
     }
 
     private fun File.storageRootOrNull(): File? {
-        val segments = absoluteFile.toPath().map { it.toString() }
+        val segments = absoluteFile.absolutePath.split(File.separator)
         val androidIndex = segments.indexOf("Android")
         if (androidIndex <= 0) return this.takeIf { it.exists() && it.isDirectory }
         return File(segments.take(androidIndex).joinToString(File.separator))
@@ -1803,7 +2218,11 @@ class VgmFileScanner(
                 onFile(current)
                 continue
             }
-            val children = runCatching { current.listFiles() }.getOrNull() ?: continue
+            val children =
+                runCatching { current.listFiles() }.getOrElse { e ->
+                    Log.e("VgmFileScanner", "Failed to list files in ${current.absolutePath}", e)
+                    null
+                } ?: continue
             children.forEach { child -> pending += child }
         }
     }
@@ -1901,13 +2320,20 @@ fun MusicApp(
 ) {
     val context = LocalContext.current
     val navigator = rememberMusicNavigator()
+    val appUpdateRepository = remember(context) { AppUpdateRepository(context) }
     val permission = remember { audioPermission() }
     var permissionGranted by remember {
         mutableStateOf(hasLibraryPermission(context, permission))
     }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var pendingUpdateDialog by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var showVgmStoragePermissionDialog by rememberSaveable {
+        mutableStateOf(needsManageExternalStoragePermission(context))
+    }
     val manageStorageLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             permissionGranted = hasLibraryPermission(context, permission)
+            showVgmStoragePermissionDialog = needsManageExternalStoragePermission(context)
             viewModel.loadLibrary(permissionGranted)
         }
     val permissionLauncher =
@@ -1929,6 +2355,18 @@ fun MusicApp(
         viewModel.loadLibrary(permissionGranted)
     }
 
+    LaunchedEffect(Unit) {
+        showVgmStoragePermissionDialog = needsManageExternalStoragePermission(context)
+    }
+
+    LaunchedEffect(Unit) {
+        val update = appUpdateRepository.checkForUpdate()
+        if (update != null && !update.isSkipped) {
+            availableUpdate = update
+            pendingUpdateDialog = update
+        }
+    }
+
     LaunchedEffect(permissionGranted, notificationPermission) {
         if (
             permissionGranted &&
@@ -1945,6 +2383,7 @@ fun MusicApp(
     val playerState by viewModel.playerState.collectAsState()
     val preferences = remember(context) { MusicPreferences(context) }
     var fancyBackgroundEnabled by remember { mutableStateOf(preferences.loadFancyBackgroundEnabled()) }
+    var youtubeMusicEnabled by remember { mutableStateOf(YtmFeature.isEnabled(context)) }
     var lastHomeTab by rememberSaveable { mutableStateOf(preferences.loadLastTab(HomeTab.Favorite.ordinal)) }
     var playlistEditMode by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteTracks by remember { mutableStateOf(emptyList<Track>()) }
@@ -1955,7 +2394,17 @@ fun MusicApp(
             }
             pendingDeleteTracks = emptyList()
         }
+
+    val importSuccessText = stringResource(R.string.import_success)
+    val importFailedText = stringResource(R.string.import_failed)
+    LaunchedEffect(Unit) {
+        viewModel.importResult.collect { success ->
+            Toast.makeText(context, if (success) importSuccessText else importFailedText, Toast.LENGTH_SHORT).show()
+        }
+    }
     var pendingExportText by remember { mutableStateOf<String?>(null) }
+    var showYtmDisabledDialog by remember { mutableStateOf(false) }
+    var isYtmLiked by remember { mutableStateOf(false) }
     val importPlaylistLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let(viewModel::importPlaylist)
@@ -1999,7 +2448,7 @@ fun MusicApp(
     val showFancyBackground =
         fancyBackgroundEnabled &&
             navigator.currentRoute != MainRoute.Settings &&
-            playerState.currentTrack?.albumId?.let { it != 0L } == true
+            playerState.currentTrack?.albumArtUri != null
 
     LaunchedEffect(openPlayerRequest) {
         if (openPlayerRequest > 0) {
@@ -2022,6 +2471,7 @@ fun MusicApp(
         val listener =
             SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
                 fancyBackgroundEnabled = preferences.loadFancyBackgroundEnabled()
+                youtubeMusicEnabled = YtmFeature.isEnabled(context)
             }
         preferences.registerSettingsListener(listener)
         onDispose { preferences.unregisterSettingsListener(listener) }
@@ -2039,65 +2489,115 @@ fun MusicApp(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            MainScreen(
-                library = library,
-                navigator = navigator,
-                currentQueue = playerState.queue,
-                currentTrackId = playerState.currentTrack?.id,
-                fancyBackgroundEnabled = showFancyBackground,
-                onRequestPermission = {
-                    if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
-                        permissionLauncher.launch(permission)
-                    } else if (needsManageExternalStoragePermission(context)) {
-                        manageStorageLauncher.launch(manageExternalStorageIntent(context))
-                    } else {
-                        permissionGranted = true
-                        viewModel.loadLibrary(true)
+            CompositionLocalProvider(
+                LocalAppUpdateBannerState provides
+                    AppUpdateBannerState(
+                        update = availableUpdate,
+                        onClick = { pendingUpdateDialog = availableUpdate },
+                    ),
+            ) {
+                MainScreen(
+                    library = library,
+                    navigator = navigator,
+                    currentQueue = playerState.queue,
+                    currentTrackId = playerState.currentTrack?.id,
+                    fancyBackgroundEnabled = showFancyBackground,
+                    onRequestPermission = {
+                        if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
+                            permissionLauncher.launch(permission)
+                        } else if (needsManageExternalStoragePermission(context)) {
+                            manageStorageLauncher.launch(manageExternalStorageIntent(context))
+                        } else {
+                            permissionGranted = true
+                            viewModel.loadLibrary(true)
+                        }
+                    },
+                    onTrackClick = viewModel::playTrack,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onToggleFavoriteItem = viewModel::toggleFavoriteItem,
+                    onRescan = viewModel::rescanLibrary,
+                    onHiddenFoldersChanged = viewModel::setHiddenFolders,
+                    onImportPlaylist = {
+                        importPlaylistLauncher.launch(
+                            arrayOf(
+                                "audio/x-mpegurl",
+                                "application/vnd.apple.mpegurl",
+                                "application/json",
+                                "text/plain",
+                                "*/*",
+                            ),
+                        )
+                    },
+                    onExportPlaylists = {
+                        pendingExportText = viewModel.exportPlaylistsJson()
+                        exportPlaylistLauncher.launch("playlists")
+                    },
+                    onCreatePlaylist = viewModel::createPlaylist,
+                    onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
+                    onAddTracksToCurrentQueue = viewModel::addTracksToCurrentQueue,
+                    onReplaceCurrentQueue = viewModel::replaceCurrentQueue,
+                    onReplacePlaylistTracks = viewModel::replacePlaylistTracks,
+                    onRenamePlaylist = viewModel::renamePlaylist,
+                    onDeletePlaylists = viewModel::deletePlaylists,
+                    onDeleteTracksPermanently = ::requestPermanentDelete,
+                    onAddTracksToRoute = { tracks -> navigator.navigate(MainRoute.AddToTracks(tracks.map { it.id })) },
+                    onAddTracksToCurrentQueueRoute = { navigator.navigate(MainRoute.AddTracksToCurrentQueue) },
+                    onCurrentQueueTracksAdded = { playerPlaylistExpandRequest++ },
+                    onPlaylistEditModeChanged = { playlistEditMode = it },
+                    initialTabIndex = lastHomeTab,
+                    onTabSelected = { tabIndex ->
+                        lastHomeTab = tabIndex
+                        preferences.saveLastTab(tabIndex)
+                    },
+                    youtubeMusicEnabled = youtubeMusicEnabled,
+                    onYtmTrackClick = { song, queue ->
+                        if (!viewModel.playYtmTrack(song, queue)) {
+                            showYtmDisabledDialog = true
+                        }
+                    },
+                )
+            }
+
+            // Check YTM liked status when track changes
+            val currentYtmVideoId =
+                playerState.currentTrack?.uri?.scheme == "ytm" &&
+                    playerState.currentTrack
+                        ?.uri
+                        ?.host
+                        ?.isNotBlank() == true
+            LaunchedEffect(playerState.currentTrack?.id, currentYtmVideoId) {
+                if (currentYtmVideoId) {
+                    val videoId =
+                        playerState.currentTrack
+                            ?.uri
+                            ?.host
+                            .orEmpty()
+                    if (videoId.isNotBlank()) {
+                        isYtmLiked =
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                val accountRepository =
+                                    me.ayra.music.ytm
+                                        .YtmAccountRepository(context)
+                                val cookie = accountRepository.getSelectedAccount()?.cookie.orEmpty()
+                                if (cookie.isBlank()) {
+                                    false
+                                } else {
+                                    val repo =
+                                        me.ayra.music.ytm
+                                            .YtmRepository(context)
+                                    repo.isVideoLiked(videoId, cookie)
+                                }
+                            }
                     }
-                },
-                onTrackClick = viewModel::playTrack,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onToggleFavoriteItem = viewModel::toggleFavoriteItem,
-                onRescan = viewModel::rescanLibrary,
-                onHiddenFoldersChanged = viewModel::setHiddenFolders,
-                onImportPlaylist = {
-                    importPlaylistLauncher.launch(
-                        arrayOf(
-                            "audio/x-mpegurl",
-                            "application/vnd.apple.mpegurl",
-                            "application/json",
-                            "text/plain",
-                            "*/*",
-                        ),
-                    )
-                },
-                onExportPlaylists = {
-                    pendingExportText = viewModel.exportPlaylistsJson()
-                    exportPlaylistLauncher.launch("playlists")
-                },
-                onCreatePlaylist = viewModel::createPlaylist,
-                onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
-                onAddTracksToCurrentQueue = viewModel::addTracksToCurrentQueue,
-                onReplaceCurrentQueue = viewModel::replaceCurrentQueue,
-                onReplacePlaylistTracks = viewModel::replacePlaylistTracks,
-                onRenamePlaylist = viewModel::renamePlaylist,
-                onDeletePlaylists = viewModel::deletePlaylists,
-                onDeleteTracksPermanently = ::requestPermanentDelete,
-                onAddTracksToRoute = { tracks -> navigator.navigate(MainRoute.AddToTracks(tracks.map { it.id })) },
-                onAddTracksToCurrentQueueRoute = { navigator.navigate(MainRoute.AddTracksToCurrentQueue) },
-                onCurrentQueueTracksAdded = { playerPlaylistExpandRequest++ },
-                onPlaylistEditModeChanged = { playlistEditMode = it },
-                initialTabIndex = lastHomeTab,
-                onTabSelected = { tabIndex ->
-                    lastHomeTab = tabIndex
-                    preferences.saveLastTab(tabIndex)
-                },
-            )
+                } else {
+                    isYtmLiked = false
+                }
+            }
 
             if (!hidePlayerSheet) {
                 PlayerSheet(
                     playerState = playerState,
-                    isFavorite = playerState.currentTrack?.id in library.favorites,
+                    isFavorite = if (currentYtmVideoId) isYtmLiked else playerState.currentTrack?.id in library.favorites,
                     expandRequest = playerExpandRequest,
                     playlistExpandRequest = playerPlaylistExpandRequest,
                     onExpandRequestConsumed = { playerExpandRequest = 0 },
@@ -2119,7 +2619,18 @@ fun MusicApp(
                     onChannelOutput = { navigator.navigate(MainRoute.Settings) },
                     onAddTracksToCurrentQueueRoute = { navigator.navigate(MainRoute.AddTracksToCurrentQueue) },
                     onReplaceCurrentQueue = viewModel::replaceCurrentQueue,
-                    onToggleFavorite = { playerState.currentTrack?.id?.let(viewModel::toggleFavorite) },
+                    onToggleFavorite = {
+                        val track = playerState.currentTrack
+                        if (track != null && track.uri.scheme == "ytm" && track.uri.host?.isNotBlank() == true) {
+                            if (!viewModel.toggleYtmLike(track.uri.host!!)) {
+                                showYtmDisabledDialog = true
+                            } else {
+                                isYtmLiked = !isYtmLiked
+                            }
+                        } else {
+                            track?.id?.let(viewModel::toggleFavorite)
+                        }
+                    },
                     onPlayPause = viewModel::togglePlayPause,
                     onPrevious = viewModel::previous,
                     onNext = viewModel::next,
@@ -2127,9 +2638,64 @@ fun MusicApp(
                     onShuffle = viewModel::toggleShuffle,
                     onQueueTrackClick = { track -> viewModel.playTrack(track, playerState.queue) },
                     onRepeat = viewModel::toggleRepeat,
+                    collapsedBottomPadding =
+                        if (youtubeMusicEnabled && navigator.currentRoute.isMainTab) {
+                            run {
+                                val density = LocalDensity.current
+                                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 8.dp + MINI_PLAYER_HEIGHT }
+                            }
+                        } else {
+                            run {
+                                val density = LocalDensity.current
+                                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 8.dp }
+                            }
+                        },
                 )
             }
         }
+    }
+
+    pendingUpdateDialog?.let { update ->
+        AppUpdateDialog(
+            update = update,
+            onDismiss = { pendingUpdateDialog = null },
+            onSkipVersion = {
+                appUpdateRepository.skipVersion(update.version)
+                availableUpdate = null
+                pendingUpdateDialog = null
+            },
+        )
+    }
+
+    if (showVgmStoragePermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showVgmStoragePermissionDialog = false },
+            title = { Text(context.getString(R.string.full_file_access_required)) },
+            text = { Text(context.getString(R.string.full_file_access_required_subtitle)) },
+            confirmButton = {
+                TextButton(onClick = { manageStorageLauncher.launch(manageExternalStorageIntent(context)) }) {
+                    Text(context.getString(R.string.grant_permission))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVgmStoragePermissionDialog = false }) {
+                    Text(context.getString(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showYtmDisabledDialog) {
+        AlertDialog(
+            onDismissRequest = { showYtmDisabledDialog = false },
+            title = { Text(stringResource(R.string.youtube_music_disabled)) },
+            text = { Text(stringResource(R.string.youtube_music_disabled_message)) },
+            confirmButton = {
+                TextButton(onClick = { showYtmDisabledDialog = false }) {
+                    Text(context.getString(R.string.ok))
+                }
+            },
+        )
     }
 }
 

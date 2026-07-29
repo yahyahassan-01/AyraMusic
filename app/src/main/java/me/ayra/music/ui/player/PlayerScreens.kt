@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,6 +69,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -89,8 +92,6 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -109,6 +110,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +132,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -164,7 +168,15 @@ import me.ayra.music.lyrics.LrclibLyricsProvider
 import me.ayra.music.lyrics.LyricsRenderer
 import me.ayra.music.lyrics.LyricsRepository
 import me.ayra.music.lyrics.LyricsSearchResult
+import me.ayra.music.ui.components.BouncyDropdownMenu
+import me.ayra.music.ui.components.BouncyDropdownMenuItem
+import me.ayra.music.util.AppEvents
 import me.ayra.music.util.MusicPreferences
+import me.ayra.music.ytm.AudioMetadata
+import me.ayra.music.ytm.YtmDownloadProgress
+import me.ayra.music.ytm.YtmDownloadService
+import me.ayra.music.ytm.YtmFeature
+import me.ayra.music.ytm.ytmVideoId
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.util.Collections
@@ -201,6 +213,32 @@ private data class MiniPlayerAccent(
     val fullscreen: Color,
     val onFullscreen: Color,
 )
+
+/**
+ * Animation-related state for the player sheet.
+ * Separated from UI state to reduce recomposition scope.
+ */
+@Stable
+private class PlayerAnimationState {
+    var upperContent by mutableStateOf(PlayerUpperContent.Cover)
+    var expandedCoverTopPx by mutableFloatStateOf(0f)
+    var expandedCoverStartPx by mutableFloatStateOf(0f)
+    var expandedCoverSizePx by mutableFloatStateOf(0f)
+    var coverAnchorReady by mutableStateOf(false)
+}
+
+/**
+ * UI state for the player surface.
+ * Separated from animation state to reduce recomposition scope.
+ */
+@Stable
+private class PlayerUiState {
+    var disableAlbumDynamicColor by mutableStateOf(false)
+    var fancyPlayerEnabled by mutableStateOf(false)
+    var showAudioInfo by mutableStateOf(true)
+    var artworkSeedColor by mutableStateOf<Int?>(null)
+    var surfaceRootCoordinates by mutableStateOf<LayoutCoordinates?>(null)
+}
 
 private data class ChannelOutputOption(
     val value: String,
@@ -242,7 +280,7 @@ fun AlbumArt(
                     .Builder(context)
                     .data(artwork)
                     .size(1200)
-                    .memoryCacheKey("${artwork}:player-cover-hq")
+                    .memoryCacheKey("$artwork:player-cover-hq")
                     .build()
             } else {
                 artwork
@@ -322,6 +360,7 @@ fun PlayerSheet(
     onShuffle: () -> Unit,
     onQueueTrackClick: (Track) -> Unit,
     onRepeat: () -> Unit,
+    collapsedBottomPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -338,7 +377,7 @@ fun PlayerSheet(
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val miniPlayerHeight = 68.dp
-    var upperContent by rememberSaveable { mutableStateOf(PlayerUpperContent.Cover) }
+    val animState = remember { PlayerAnimationState() }
     val draggableState =
         remember {
             AnchoredDraggableState<PlayerSheetAnchor>(
@@ -347,16 +386,17 @@ fun PlayerSheet(
         }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val navigationBarBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val floatingMiniPlayer = miniPlayerStyle != MusicPreferences.MINI_PLAYER_STYLE_FILLED
         val collapsedOffsetPx =
             with(density) {
-                (maxHeight - miniPlayerHeight - navigationBarBottom).toPx().coerceAtLeast(0f)
+                (maxHeight - miniPlayerHeight - collapsedBottomPadding).toPx().coerceAtLeast(0f)
             }
         val miniHorizontalPadding = if (floatingMiniPlayer) 10.dp else 0.dp
-        val maxCoverSize = maxWidth - 48.dp
+        val maxCoverSize = (maxWidth - 48.dp).coerceAtMost(maxHeight * 0.35f)
 
-        SideEffect {
+        // Update anchors whenever the collapsed offset changes (e.g., after initial layout).
+        // Using LaunchedEffect ensures the anchors are set before any animation starts.
+        LaunchedEffect(collapsedOffsetPx) {
             draggableState.updateAnchors(
                 DraggableAnchors {
                     PlayerSheetAnchor.Expanded at 0f
@@ -367,7 +407,7 @@ fun PlayerSheet(
 
         LaunchedEffect(expandRequest, collapsedOffsetPx) {
             if (expandRequest > 0) {
-                upperContent = PlayerUpperContent.Cover
+                animState.upperContent = PlayerUpperContent.Cover
                 draggableState.animateTo(PlayerSheetAnchor.Expanded)
                 onExpandRequestConsumed()
             }
@@ -375,16 +415,16 @@ fun PlayerSheet(
 
         LaunchedEffect(playlistExpandRequest, collapsedOffsetPx) {
             if (playlistExpandRequest > 0) {
-                upperContent = PlayerUpperContent.Playlist
+                animState.upperContent = PlayerUpperContent.Playlist
                 draggableState.animateTo(PlayerSheetAnchor.Expanded)
                 onPlaylistExpandRequestConsumed()
             }
         }
 
         PredictiveBackHandler(enabled = draggableState.currentValue == PlayerSheetAnchor.Expanded) { backProgress ->
-            if (upperContent != PlayerUpperContent.Cover) {
+            if (animState.upperContent != PlayerUpperContent.Cover) {
                 backProgress.collect { }
-                upperContent = PlayerUpperContent.Cover
+                animState.upperContent = PlayerUpperContent.Cover
             } else {
                 try {
                     backProgress.collect { event ->
@@ -412,33 +452,33 @@ fun PlayerSheet(
             sheetState = sheetState,
             playerState = playerState,
             isFavorite = isFavorite,
-            upperContent = upperContent,
+            animState = animState,
             miniPlayerHeight = miniPlayerHeight,
             maxCoverSize = maxCoverSize,
             onExpand = { coroutineScope.launch { draggableState.animateTo(PlayerSheetAnchor.Expanded) } },
             onMinimize = {
-                if (upperContent != PlayerUpperContent.Cover) {
-                    upperContent = PlayerUpperContent.Cover
+                if (animState.upperContent != PlayerUpperContent.Cover) {
+                    animState.upperContent = PlayerUpperContent.Cover
                 } else {
                     coroutineScope.launch { draggableState.animateTo(PlayerSheetAnchor.Collapsed) }
                 }
             },
             onExpandPlaylist = {
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Playlist
+                    animState.upperContent = PlayerUpperContent.Playlist
                     draggableState.animateTo(PlayerSheetAnchor.Expanded)
                 }
             },
             onSettings = {
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onSettings()
                 }
             },
             onAddTo = { track ->
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onAddTo(track)
                 }
@@ -447,36 +487,36 @@ fun PlayerSheet(
             onShareTrack = onShareTrack,
             onAlbum = { track ->
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onAlbum(track)
                 }
             },
             onArtist = { track ->
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onArtist(track)
                 }
             },
             onChannelOutput = { track ->
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onChannelOutput(track)
                 }
             },
             onAddTracksToCurrentQueueRoute = {
                 coroutineScope.launch {
-                    upperContent = PlayerUpperContent.Cover
+                    animState.upperContent = PlayerUpperContent.Cover
                     draggableState.animateTo(PlayerSheetAnchor.Collapsed)
                     onAddTracksToCurrentQueueRoute()
                 }
             },
             onReplaceCurrentQueue = onReplaceCurrentQueue,
             onToggleFavorite = onToggleFavorite,
-            onLyrics = { upperContent = PlayerUpperContent.Lyrics },
-            onExitUpperContent = { upperContent = PlayerUpperContent.Cover },
+            onLyrics = { animState.upperContent = PlayerUpperContent.Lyrics },
+            onExitUpperContent = { animState.upperContent = PlayerUpperContent.Cover },
             onSeek = onSeek,
             onShuffle = onShuffle,
             onQueueTrackClick = onQueueTrackClick,
@@ -493,7 +533,7 @@ fun PlayerSheet(
                     .anchoredDraggable(
                         state = draggableState,
                         orientation = Orientation.Vertical,
-                        enabled = upperContent == PlayerUpperContent.Cover,
+                        enabled = animState.upperContent == PlayerUpperContent.Cover,
                         flingBehavior =
                             AnchoredDraggableDefaults.flingBehavior(
                                 state = draggableState,
@@ -527,7 +567,7 @@ private fun PlayerSurface(
     sheetState: PlayerSheetState,
     playerState: PlayerState,
     isFavorite: Boolean,
-    upperContent: PlayerUpperContent,
+    animState: PlayerAnimationState,
     miniPlayerHeight: Dp,
     maxCoverSize: Dp,
     onExpand: () -> Unit,
@@ -557,8 +597,22 @@ private fun PlayerSurface(
 ) {
     val context = LocalContext.current
     val preferences = remember(context) { MusicPreferences(context) }
-    var disableAlbumDynamicColor by remember { mutableStateOf(preferences.loadDisableAlbumDynamicColor()) }
-    var fancyPlayerEnabled by remember { mutableStateOf(preferences.loadFancyPlayerEnabled()) }
+    val uiState = remember { PlayerUiState() }
+    LaunchedEffect(Unit) {
+        uiState.disableAlbumDynamicColor = preferences.loadDisableAlbumDynamicColor()
+        uiState.fancyPlayerEnabled = preferences.loadFancyPlayerEnabled()
+        uiState.showAudioInfo = preferences.loadShowAudioInfo()
+    }
+    DisposableEffect(preferences) {
+        val listener =
+            SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                uiState.disableAlbumDynamicColor = preferences.loadDisableAlbumDynamicColor()
+                uiState.fancyPlayerEnabled = preferences.loadFancyPlayerEnabled()
+                uiState.showAudioInfo = preferences.loadShowAudioInfo()
+            }
+        preferences.registerSettingsListener(listener)
+        onDispose { preferences.unregisterSettingsListener(listener) }
+    }
     val darkTheme = isSystemInDarkTheme()
     val progress = sheetState.progress
     val collapsedVisible = 1f - progress
@@ -567,7 +621,6 @@ private fun PlayerSurface(
     val expandedInteractive = expandedVisible >= 0.5f
     val track = playerState.currentTrack
     val artwork = track?.albumArtUri
-    var artworkSeedColor by remember { mutableStateOf<Int?>(null) }
     val defaultMiniAccent =
         MiniPlayerAccent(
             primary = MaterialTheme.colorScheme.primary,
@@ -577,7 +630,7 @@ private fun PlayerSurface(
             onFullscreen = MaterialTheme.colorScheme.onSurface,
         )
     val miniAccent =
-        artworkSeedColor?.takeUnless { disableAlbumDynamicColor }?.let { seed ->
+        uiState.artworkSeedColor?.takeUnless { uiState.disableAlbumDynamicColor }?.let { seed ->
             miniPlayerAccentFromSeed(seed, darkTheme)
         } ?: defaultMiniAccent
     val animatedMiniContainer by animateColorAsState(
@@ -626,24 +679,30 @@ private fun PlayerSurface(
             onFullscreen = animatedOnFullscreen,
         )
 
-    LaunchedEffect(track?.id, artwork, track?.uri, disableAlbumDynamicColor) {
-        artworkSeedColor =
-            if (disableAlbumDynamicColor) {
+    LaunchedEffect(track?.id, artwork, track?.uri, uiState.disableAlbumDynamicColor) {
+        uiState.artworkSeedColor =
+            if (uiState.disableAlbumDynamicColor) {
                 null
             } else {
                 track?.let { loadTrackSeedColor(context, it.albumArtUri, it.uri) }
             }
     }
 
-    DisposableEffect(preferences) {
-        val listener =
-            SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-                disableAlbumDynamicColor = preferences.loadDisableAlbumDynamicColor()
-                fancyPlayerEnabled = preferences.loadFancyPlayerEnabled()
-            }
-        preferences.registerSettingsListener(listener)
-        onDispose { preferences.unregisterSettingsListener(listener) }
+    val density = LocalDensity.current
+    val onCoverSlotChanged: (LayoutCoordinates) -> Unit = { coverCoordinates ->
+        uiState.surfaceRootCoordinates?.let { root ->
+            val relativePosition = root.localPositionOf(coverCoordinates, Offset.Zero)
+            animState.expandedCoverTopPx = relativePosition.y
+            animState.expandedCoverStartPx = relativePosition.x
+            animState.expandedCoverSizePx = coverCoordinates.size.width.toFloat()
+            animState.coverAnchorReady = true
+        }
     }
+    val hasMeasuredCoverSlot = animState.expandedCoverSizePx > 0f
+    val expandedCoverTop = with(density) { animState.expandedCoverTopPx.toDp() }
+    val expandedCoverStart = with(density) { animState.expandedCoverStartPx.toDp() }
+    val expandedCoverSize =
+        if (hasMeasuredCoverSlot) with(density) { animState.expandedCoverSizePx.toDp() } else maxCoverSize
 
     Surface(
         modifier = modifier,
@@ -652,8 +711,13 @@ private fun PlayerSurface(
         contentColor = contentColor,
         tonalElevation = 4.dp,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (fancyPlayerEnabled && track?.albumId != 0L && artwork != null) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { uiState.surfaceRootCoordinates = it },
+        ) {
+            if (uiState.fancyPlayerEnabled && artwork != null) {
                 FancyPlayerBackground(
                     artwork = artwork,
                     tint = animatedFullscreen,
@@ -664,13 +728,13 @@ private fun PlayerSurface(
 
             if (progress < 0.5f) {
                 ExpandedPlayerContent(
+                    maxCoverSize = maxCoverSize,
                     playerState = playerState,
                     isFavorite = isFavorite,
-                    upperContent = upperContent,
+                    upperContent = animState.upperContent,
                     alpha = expandedVisible,
                     enabled = expandedInteractive,
                     progress = progress,
-                    maxCoverSize = maxCoverSize,
                     onMinimize = onMinimize,
                     onSettings = onSettings,
                     onAddTo = onAddTo,
@@ -693,6 +757,7 @@ private fun PlayerSurface(
                     onNext = onNext,
                     onRepeat = onRepeat,
                     seekAccent = animatedMiniAccent.primary,
+                    onCoverSlotChanged = onCoverSlotChanged,
                     modifier = Modifier.fillMaxSize(),
                 )
                 CollapsedPlayerContent(
@@ -723,13 +788,13 @@ private fun PlayerSurface(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
                 ExpandedPlayerContent(
+                    maxCoverSize = maxCoverSize,
                     playerState = playerState,
                     isFavorite = isFavorite,
-                    upperContent = upperContent,
+                    upperContent = animState.upperContent,
                     alpha = expandedVisible,
                     enabled = expandedInteractive,
                     progress = progress,
-                    maxCoverSize = maxCoverSize,
                     onMinimize = onMinimize,
                     onSettings = onSettings,
                     onAddTo = onAddTo,
@@ -752,6 +817,7 @@ private fun PlayerSurface(
                     onNext = onNext,
                     onRepeat = onRepeat,
                     seekAccent = animatedMiniAccent.primary,
+                    onCoverSlotChanged = onCoverSlotChanged,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -759,9 +825,12 @@ private fun PlayerSurface(
             AnchoredCoverArt(
                 artwork = playerState.currentTrack?.albumArtUri,
                 progress = progress,
-                visible = upperContent == PlayerUpperContent.Cover,
+                coverAnchorReady = animState.coverAnchorReady,
+                visible = animState.upperContent == PlayerUpperContent.Cover,
                 miniPlayerHeight = miniPlayerHeight,
-                maxCoverSize = maxCoverSize,
+                expandedTop = expandedCoverTop,
+                expandedStart = expandedCoverStart,
+                expandedSize = expandedCoverSize,
                 onExpand = onExpand,
                 onLyrics = onLyrics,
                 modifier = Modifier.align(Alignment.TopStart),
@@ -851,11 +920,19 @@ private fun CollapsedPlayerContent(
             modifier = Modifier.size(40.dp),
             enabled = enabled && track != null,
         ) {
-            Icon(
-                if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = "Play or pause",
-                modifier = Modifier.size(20.dp),
-            )
+            if (playerState.isBuffering) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = accent.onContainer,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = "Play or pause",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         IconButton(
             onClick = onNext,
@@ -874,24 +951,29 @@ private fun CollapsedPlayerContent(
     }
 }
 
+private val MiniCoverSize = 46.dp
+
 @Composable
 private fun AnchoredCoverArt(
     artwork: Uri?,
     progress: Float,
+    coverAnchorReady: Boolean,
     visible: Boolean,
     miniPlayerHeight: Dp,
-    maxCoverSize: Dp,
+    expandedTop: Dp,
+    expandedStart: Dp,
+    expandedSize: Dp,
     onExpand: () -> Unit,
     onLyrics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
+    if (!coverAnchorReady) return
 
-    val size = lerp(46.dp, maxCoverSize, progress)
+    val size = lerp(MiniCoverSize, expandedSize, progress)
     val radius = lerp(14.dp, 34.dp, progress)
-    val startX = lerp(12.dp, 24.dp, progress)
-    val miniTop = (miniPlayerHeight - 46.dp) / 2
-    val expandedTop = 24.dp + 18.dp + 48.dp + 28.dp
+    val startX = lerp(12.dp, expandedStart, progress)
+    val miniTop = (miniPlayerHeight - MiniCoverSize) / 2
     val top = lerp(miniTop, expandedTop, progress)
     val anchoredToFullscreen = progress >= 0.999f
     val contentScale = if (anchoredToFullscreen) ContentScale.Fit else ContentScale.Crop
@@ -920,13 +1002,13 @@ private fun AnchoredCoverArt(
 @OptIn(ExperimentalAnimationApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ExpandedPlayerContent(
+    maxCoverSize: Dp,
     playerState: PlayerState,
     isFavorite: Boolean,
     upperContent: PlayerUpperContent,
     alpha: Float,
     enabled: Boolean,
     progress: Float,
-    maxCoverSize: Dp,
     onMinimize: () -> Unit,
     onSettings: () -> Unit,
     onAddTo: (Track) -> Unit,
@@ -949,6 +1031,7 @@ private fun ExpandedPlayerContent(
     onNext: () -> Unit,
     onRepeat: () -> Unit,
     seekAccent: Color,
+    onCoverSlotChanged: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = playerState.currentTrack
@@ -956,9 +1039,45 @@ private fun ExpandedPlayerContent(
     val preferences = remember(context) { MusicPreferences(context) }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmDownload by rememberSaveable { mutableStateOf(false) }
+    var showDownloadProgress by rememberSaveable { mutableStateOf(false) }
     var channelDialog by rememberSaveable { mutableStateOf(false) }
     var channelOutput by rememberSaveable { mutableStateOf(preferences.loadVgmChannelOutput()) }
     val isVgmstreamTrack = track?.isVgmstreamTrack() == true
+    val ytmVideoId = track?.uri?.ytmVideoId()
+    var downloadProgress by remember { mutableStateOf<YtmDownloadProgress?>(null) }
+    var isDownloaded by remember { mutableStateOf(false) }
+
+    DisposableEffect(ytmVideoId) {
+        val observer: (YtmDownloadProgress) -> Unit = { progress ->
+            if (progress.videoId == ytmVideoId) {
+                downloadProgress = progress
+                if (progress.state == YtmDownloadProgress.State.Completed) {
+                    isDownloaded = true
+                } else if (progress.state == YtmDownloadProgress.State.Cancelled || progress.state == YtmDownloadProgress.State.Failed) {
+                    isDownloaded = false
+                }
+            }
+        }
+        AppEvents.ytmDownloadProgress += observer
+        onDispose { AppEvents.ytmDownloadProgress -= observer }
+    }
+
+    LaunchedEffect(ytmVideoId, track?.title) {
+        downloadProgress = null
+        isDownloaded =
+            track?.let { currentTrack ->
+                withContext(Dispatchers.IO) { YtmDownloadService.isDownloaded(context, currentTrack) }
+            } ?: false
+        if (isDownloaded && ytmVideoId != null) {
+            downloadProgress =
+                YtmDownloadProgress(
+                    videoId = ytmVideoId,
+                    title = track?.title.orEmpty(),
+                    state = YtmDownloadProgress.State.Completed,
+                )
+        }
+    }
 
     if (confirmDelete && track != null) {
         AlertDialog(
@@ -982,6 +1101,76 @@ private fun ExpandedPlayerContent(
             },
         )
     }
+    if (confirmDownload && track != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDownload = false },
+            title = { Text(stringResource(R.string.download)) },
+            text = { Text(stringResource(R.string.download_music_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDownload = false
+                        val metadata =
+                            AudioMetadata(
+                                title = track.title,
+                                artist = track.artist,
+                                album = track.album,
+                                albumArtist = track.artist,
+                            )
+                        val albumArtUrl = track.albumArtUri?.toString() ?: ""
+                        YtmDownloadService.startDownload(context, track, metadata, albumArtUrl)
+                    },
+                ) {
+                    Text(stringResource(R.string.download))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDownload = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+    if (showDownloadProgress && downloadProgress != null) {
+        val progressState = downloadProgress!!
+        AlertDialog(
+            onDismissRequest = { showDownloadProgress = false },
+            title = { Text(stringResource(R.string.download_progress)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LinearProgressIndicator(
+                        progress = { progressState.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text =
+                            when (progressState.state) {
+                                YtmDownloadProgress.State.Running -> stringResource(R.string.downloading)
+                                YtmDownloadProgress.State.Completed -> stringResource(R.string.download_complete)
+                                YtmDownloadProgress.State.Cancelled -> stringResource(R.string.download_cancelled)
+                                YtmDownloadProgress.State.Failed -> progressState.error ?: stringResource(R.string.download_failed)
+                            },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDownloadProgress = false }) {
+                    Text(stringResource(R.string.done))
+                }
+            },
+            dismissButton = {
+                if (progressState.state == YtmDownloadProgress.State.Running && ytmVideoId != null) {
+                    TextButton(onClick = {
+                        YtmDownloadService.cancel(context, ytmVideoId)
+                        showDownloadProgress = false
+                    }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            },
+        )
+    }
     if (channelDialog) {
         PlayerChannelOutputDialog(
             selectedValue = channelOutput,
@@ -994,198 +1183,170 @@ private fun ExpandedPlayerContent(
         )
     }
 
+    // PlayerSurface layout: five independently sized, non-overlapping regions stacked in a
+    // Column. Only Body is flexible (weight = 1f); Header/Metadata/Seekbar/Controls each take
+    // their natural (wrap) height, so the whole thing adapts to any screen size, aspect ratio,
+    // or system font scale instead of assuming fixed dp values.
     Column(
         modifier =
             modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = PlayerContentHorizontalPadding)
                 .alpha(alpha),
     ) {
-        AnimatedContent(
-            targetState = upperContent,
-            transitionSpec = {
-                fadeIn(spring(stiffness = Spring.StiffnessLow)) togetherWith fadeOut() using SizeTransform(clip = false)
-            },
-            label = "player-upper-content",
+        AnimatedVisibility(visible = upperContent == PlayerUpperContent.Cover) {
+            PlayerHeader(
+                enabled = enabled,
+                onMinimize = onMinimize,
+                downloadSlot = {
+                    if (ytmVideoId != null) {
+                        Box(contentAlignment = Alignment.Center) {
+                            IconButton(
+                                onClick = {
+                                    if (downloadProgress?.state == YtmDownloadProgress.State.Running) {
+                                        showDownloadProgress = true
+                                    } else if (isDownloaded) {
+                                        showDownloadProgress = true
+                                    } else {
+                                        confirmDownload = true
+                                    }
+                                },
+                                enabled = enabled,
+                            ) {
+                                Icon(
+                                    if (isDownloaded) Icons.Default.CheckCircle else Icons.Default.Download,
+                                    contentDescription =
+                                        if (isDownloaded) {
+                                            stringResource(R.string.download_complete)
+                                        } else {
+                                            stringResource(R.string.download)
+                                        },
+                                )
+                            }
+                            if (downloadProgress?.state == YtmDownloadProgress.State.Running) {
+                                CircularProgressIndicator(
+                                    progress = { downloadProgress?.progress?.coerceIn(0f, 1f) ?: 0f },
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                            }
+                        }
+                    }
+                },
+                menuSlot = {
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            enabled = enabled,
+                        ) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu)) }
+                        BouncyDropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.delete)) },
+                                enabled = track != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    confirmDelete = true
+                                },
+                            )
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.share)) },
+                                enabled = track != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    track?.let(onShareTrack)
+                                },
+                            )
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.album)) },
+                                enabled = track != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    track?.let(onAlbum)
+                                },
+                            )
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.artist)) },
+                                enabled = track != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    track?.let(onArtist)
+                                },
+                            )
+                            if (isVgmstreamTrack) {
+                                BouncyDropdownMenuItem(
+                                    text = { Text(stringResource(R.string.channel_output)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        channelDialog = true
+                                    },
+                                )
+                            }
+                            BouncyDropdownMenuItem(
+                                text = { Text(stringResource(R.string.settings)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSettings()
+                                },
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        PlayerBody(
+            maxCoverSize = maxCoverSize,
+            upperContent = upperContent,
+            playerState = playerState,
+            enabled = enabled,
+            accent = seekAccent,
+            onSeek = onSeek,
+            onExitUpperContent = onExitUpperContent,
+            onQueueTrackClick = onQueueTrackClick,
+            onAddTracksToCurrentQueueRoute = onAddTracksToCurrentQueueRoute,
+            onReplaceCurrentQueue = onReplaceCurrentQueue,
+            onCoverSlotChanged = onCoverSlotChanged,
             modifier =
                 Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-        ) { content ->
-            when (content) {
-                PlayerUpperContent.Lyrics -> {
-                    LyricsContent(
-                        playerState = playerState,
-                        enabled = enabled,
-                        accent = seekAccent,
-                        onSeek = onSeek,
-                        onExit = onExitUpperContent,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+        )
 
-                PlayerUpperContent.Playlist -> {
-                    PlaylistContent(
-                        playerState = playerState,
-                        enabled = enabled,
-                        onExit = onExitUpperContent,
-                        onQueueTrackClick = onQueueTrackClick,
-                        onAddTracksToCurrentQueueRoute = onAddTracksToCurrentQueueRoute,
-                        onReplaceCurrentQueue = onReplaceCurrentQueue,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-
-                PlayerUpperContent.Cover -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 18.dp, bottom = 28.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(onClick = onMinimize, enabled = enabled) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", modifier = Modifier.size(34.dp))
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Box {
-                                IconButton(
-                                    onClick = { menuExpanded = true },
-                                    enabled = enabled,
-                                ) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu)) }
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false },
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.delete)) },
-                                        enabled = track != null,
-                                        onClick = {
-                                            menuExpanded = false
-                                            confirmDelete = true
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.share)) },
-                                        enabled = track != null,
-                                        onClick = {
-                                            menuExpanded = false
-                                            track?.let(onShareTrack)
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.album)) },
-                                        enabled = track != null,
-                                        onClick = {
-                                            menuExpanded = false
-                                            track?.let(onAlbum)
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.artist)) },
-                                        enabled = track != null,
-                                        onClick = {
-                                            menuExpanded = false
-                                            track?.let(onArtist)
-                                        },
-                                    )
-                                    if (isVgmstreamTrack) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.channel_output)) },
-                                            onClick = {
-                                                menuExpanded = false
-                                                channelDialog = true
-                                            },
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.settings)) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onSettings()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(maxCoverSize),
-                            contentAlignment = Alignment.TopCenter,
-                        ) {}
-                        Column(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                track?.title ?: "No track selected",
-                                modifier = Modifier.basicMarquee(),
-                                fontSize = 24.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                track?.artist ?: "Choose music to play",
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            track?.audioInfo?.formatAudioInfo()?.let { info ->
-                                Text(
-                                    info,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 24.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            IconButton(onClick = onPlaylist, enabled = enabled && playerState.queue.isNotEmpty()) {
-                                Icon(Icons.Default.QueueMusic, contentDescription = "Queue", modifier = Modifier.size(32.dp))
-                            }
-                            IconButton(onClick = onToggleFavorite, enabled = enabled && track != null) {
-                                Icon(
-                                    if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = "Favorite",
-                                    modifier = Modifier.size(34.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { track?.let(onAddTo) },
-                                enabled = enabled && track != null,
-                            ) { Icon(Icons.Default.Add, contentDescription = "Add to", modifier = Modifier.size(36.dp)) }
-                        }
-                    }
-                }
+        AnimatedVisibility(visible = upperContent == PlayerUpperContent.Cover) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                PlayerMetadata(track = track, modifier = Modifier.fillMaxWidth())
+                PlayerCoverActions(
+                    enabled = enabled,
+                    hasTrack = track != null,
+                    hasQueue = playerState.queue.isNotEmpty(),
+                    isFavorite = isFavorite,
+                    onQueueClick = onPlaylist,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddTo = { track?.let(onAddTo) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
+
         SeekBar(
             positionMs = playerState.positionMs,
+            bufferedPositionMs = playerState.bufferedPositionMs,
             durationMs = playerState.durationMs,
+            loading = ytmVideoId != null && playerState.isBuffering && playerState.positionMs <= 0L,
             enabled = enabled,
             accent = seekAccent,
+            showBufferedProgress = ytmVideoId != null,
             onSeek = onSeek,
         )
         Controls(
             isPlaying = playerState.isPlaying,
+            isBuffering = playerState.isBuffering,
             shuffle = playerState.shuffle,
             repeatMode = playerState.repeatMode,
             hasTrack = track != null,
@@ -1197,6 +1358,185 @@ private fun ExpandedPlayerContent(
             onNext = onNext,
             onRepeat = onRepeat,
         )
+    }
+}
+
+/** Shared horizontal inset for the fullscreen player's Header/Body/Metadata regions. */
+private val PlayerContentHorizontalPadding = 24.dp
+
+/** Header area: minimize button plus contextual download/menu actions. Wrap height. */
+@Composable
+private fun PlayerHeader(
+    enabled: Boolean,
+    onMinimize: () -> Unit,
+    downloadSlot: @Composable () -> Unit,
+    menuSlot: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(top = 18.dp, bottom = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onMinimize, enabled = enabled) {
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", modifier = Modifier.size(34.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        downloadSlot()
+        menuSlot()
+    }
+}
+
+/**
+ * Body area: the only flexible region (weight = 1f from the caller), showing Cover, Lyrics,
+ * or Playlist as an overlay. Uses AnimatedVisibility instead of AnimatedContent so the parent
+ * size never changes and transitions don't bounce.
+ *
+ * In Cover mode a square slot is reserved sized from the *actual* available constraints and its
+ * real position/size is reported up so the anchored cover animation can use it.
+ */
+@Composable
+private fun PlayerBody(
+    maxCoverSize: Dp,
+    upperContent: PlayerUpperContent,
+    playerState: PlayerState,
+    enabled: Boolean,
+    accent: Color,
+    onSeek: (Long) -> Unit,
+    onExitUpperContent: () -> Unit,
+    onQueueTrackClick: (Track) -> Unit,
+    onAddTracksToCurrentQueueRoute: () -> Unit,
+    onReplaceCurrentQueue: (List<Track>) -> Unit,
+    onCoverSlotChanged: (LayoutCoordinates) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        // Cover — always present; reserved slot measures the target position for AnchoredCoverArt.
+        // Use alpha instead of AnimatedVisibility so the slot never loses layout during transitions.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .alpha(if (upperContent == PlayerUpperContent.Cover) 1f else 0f),
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val coverSlotSize = minOf(maxWidth, maxHeight)
+                Box(
+                    modifier =
+                        Modifier
+                            .size(maxCoverSize)
+                            .onGloballyPositioned(onCoverSlotChanged),
+                )
+            }
+        }
+
+        // Lyrics — overlay, only composed when visible
+        if (upperContent == PlayerUpperContent.Lyrics) {
+            LyricsContent(
+                playerState = playerState,
+                enabled = enabled,
+                accent = accent,
+                onSeek = onSeek,
+                onExit = onExitUpperContent,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // Playlist — overlay, only composed when visible
+        if (upperContent == PlayerUpperContent.Playlist) {
+            PlaylistContent(
+                playerState = playerState,
+                enabled = enabled,
+                onExit = onExitUpperContent,
+                onQueueTrackClick = onQueueTrackClick,
+                onAddTracksToCurrentQueueRoute = onAddTracksToCurrentQueueRoute,
+                onReplaceCurrentQueue = onReplaceCurrentQueue,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** Metadata area: title / artist / audio info. Wrap height, only meaningful in Cover mode. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlayerMetadata(
+    track: Track?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val preferences = remember(context) { MusicPreferences(context) }
+    val showAudioInfo = remember { preferences.loadShowAudioInfo() }
+
+    Column(
+        modifier = modifier.padding(top = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            track?.title ?: "No track selected",
+            modifier = Modifier.basicMarquee(),
+            fontSize = 24.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            track?.artist ?: "Choose music to play",
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (showAudioInfo) {
+            track?.audioInfo?.formatAudioInfo()?.let { info ->
+                Text(
+                    info,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Queue / favorite / add-to row shown alongside Metadata in Cover mode. */
+@Composable
+private fun PlayerCoverActions(
+    enabled: Boolean,
+    hasTrack: Boolean,
+    hasQueue: Boolean,
+    isFavorite: Boolean,
+    onQueueClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddTo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .padding(top = 12.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        IconButton(onClick = onQueueClick, enabled = enabled && hasQueue) {
+            Icon(Icons.Default.QueueMusic, contentDescription = "Queue", modifier = Modifier.size(32.dp))
+        }
+        IconButton(onClick = onToggleFavorite, enabled = enabled && hasTrack) {
+            Icon(
+                if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Favorite",
+                modifier = Modifier.size(34.dp),
+            )
+        }
+        IconButton(onClick = onAddTo, enabled = enabled && hasTrack) {
+            Icon(Icons.Default.Add, contentDescription = "Add to", modifier = Modifier.size(36.dp))
+        }
     }
 }
 
@@ -1295,14 +1635,14 @@ private fun LyricsContent(
                 ) {
                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu))
                 }
-                DropdownMenu(
+                BouncyDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
                     val currentLyrics = visibleLyrics
                     val isLocalLyrics = currentLyrics?.source == LyricsRepository.LOCAL_SOURCE
                     if (currentLyrics != null) {
-                        DropdownMenuItem(
+                        BouncyDropdownMenuItem(
                             text = {
                                 Text(
                                     stringResource(
@@ -1312,7 +1652,7 @@ private fun LyricsContent(
                             },
                             onClick = {
                                 menuExpanded = false
-                                val currentTrack = track ?: return@DropdownMenuItem
+                                val currentTrack = track ?: return@BouncyDropdownMenuItem
                                 coroutineScope.launch {
                                     if (isLocalLyrics) {
                                         if (lyricsRepository.deleteLocal(currentTrack)) {
@@ -1325,7 +1665,7 @@ private fun LyricsContent(
                             },
                         )
                     }
-                    DropdownMenuItem(
+                    BouncyDropdownMenuItem(
                         text = { Text(stringResource(R.string.search_lyric)) },
                         onClick = {
                             menuExpanded = false
@@ -1793,11 +2133,11 @@ private fun PlaylistContent(
                         IconButton(onClick = { menuExpanded = true }, enabled = enabled) {
                             Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.playlist_menu))
                         }
-                        DropdownMenu(
+                        BouncyDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
-                            DropdownMenuItem(
+                            BouncyDropdownMenuItem(
                                 text = { Text(stringResource(R.string.add)) },
                                 enabled = true,
                                 onClick = {
@@ -1805,7 +2145,7 @@ private fun PlaylistContent(
                                     onAddTracksToCurrentQueueRoute()
                                 },
                             )
-                            DropdownMenuItem(
+                            BouncyDropdownMenuItem(
                                 text = { Text(stringResource(R.string.edit)) },
                                 enabled = sortedQueue.isNotEmpty(),
                                 onClick = {
@@ -1837,12 +2177,12 @@ private fun PlaylistContent(
                     )
                     Text(playerQueueSortLabel(sortMode))
                 }
-                DropdownMenu(
+                BouncyDropdownMenu(
                     expanded = sortMenuExpanded,
                     onDismissRequest = { sortMenuExpanded = false },
                 ) {
                     PlayerQueueSort.entries.forEach { sort ->
-                        DropdownMenuItem(
+                        BouncyDropdownMenuItem(
                             text = { Text(playerQueueSortLabel(sort)) },
                             onClick = {
                                 sortMode = sort
@@ -2049,21 +2389,36 @@ private fun QueueTrackRow(
 @Composable
 private fun SeekBar(
     positionMs: Long,
+    bufferedPositionMs: Long,
     durationMs: Long,
+    loading: Boolean,
     enabled: Boolean,
     accent: Color,
+    showBufferedProgress: Boolean,
     onSeek: (Long) -> Unit,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val density = LocalDensity.current
     var dragging by remember { mutableStateOf(false) }
     var sliderValue by remember { mutableFloatStateOf(positionMs.coerceAtLeast(0L).toFloat()) }
+    var loadingPhase by remember { mutableFloatStateOf(0f) }
     val safeDuration = durationMs.coerceAtLeast(0L)
     val displayPosition = if (dragging) sliderValue.roundToLong() else positionMs
 
     LaunchedEffect(positionMs, safeDuration, dragging) {
         if (!dragging) {
             sliderValue = positionMs.coerceIn(0L, safeDuration.coerceAtLeast(1L)).toFloat()
+        }
+    }
+
+    LaunchedEffect(loading) {
+        if (!loading) {
+            loadingPhase = 0f
+            return@LaunchedEffect
+        }
+        while (true) {
+            val frameMs = withFrameNanos { it / 1_000_000L }
+            loadingPhase = (frameMs % 1200L) / 1200f
         }
     }
 
@@ -2108,7 +2463,14 @@ private fun SeekBar(
                 } else {
                     0f
                 }
+            val bufferedProgress =
+                if (safeDuration > 0L) {
+                    (bufferedPositionMs.coerceAtLeast(positionMs) / safeDuration.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
             val thumbX = size.width * progress
+            val bufferedX = size.width * bufferedProgress
             val activeColor = if (enabled && safeDuration > 0L) accent else onSurface.copy(alpha = 0.35f)
             val inactiveColor = if (enabled && safeDuration > 0L) accent.copy(alpha = 0.18f) else onSurface.copy(alpha = 0.15f)
 
@@ -2119,13 +2481,35 @@ private fun SeekBar(
                 strokeWidth = trackHeight,
                 cap = StrokeCap.Round,
             )
-            drawLine(
-                color = inactiveColor,
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = trackHeight,
-                cap = StrokeCap.Round,
-            )
+            if (loading && enabled) {
+                val segmentWidth = size.width * 0.28f
+                val startX = ((size.width + segmentWidth) * loadingPhase) - segmentWidth
+                drawLine(
+                    color = Color.White.copy(alpha = 0.72f),
+                    start = Offset(startX.coerceIn(0f, size.width), centerY),
+                    end = Offset((startX + segmentWidth).coerceIn(0f, size.width), centerY),
+                    strokeWidth = trackHeight,
+                    cap = StrokeCap.Round,
+                )
+            }
+            if (showBufferedProgress) {
+                drawLine(
+                    color = Color.White.copy(alpha = if (enabled && safeDuration > 0L) 0.62f else 0.18f),
+                    start = Offset(0f, centerY),
+                    end = Offset(bufferedX, centerY),
+                    strokeWidth = trackHeight,
+                    cap = StrokeCap.Round,
+                )
+            }
+            if (progress < 0.995f && bufferedProgress <= progress + 0.01f && enabled && safeDuration > 0L) {
+                drawLine(
+                    color = inactiveColor,
+                    start = Offset(thumbX, centerY),
+                    end = Offset((thumbX + with(density) { 18.dp.toPx() }).coerceAtMost(size.width), centerY),
+                    strokeWidth = trackHeight,
+                    cap = StrokeCap.Round,
+                )
+            }
             drawLine(
                 color = activeColor,
                 start = Offset(0f, centerY),
@@ -2150,6 +2534,7 @@ private fun SeekBar(
 @Composable
 private fun Controls(
     isPlaying: Boolean,
+    isBuffering: Boolean,
     shuffle: Boolean,
     repeatMode: Int,
     hasTrack: Boolean,
@@ -2165,7 +2550,7 @@ private fun Controls(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(top = 22.dp, bottom = 28.dp),
+                .padding(top = 16.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -2181,11 +2566,19 @@ private fun Controls(
             Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(38.dp))
         }
         IconButton(onClick = onPlayPause, enabled = enabled && hasTrack, modifier = Modifier.size(72.dp)) {
-            Icon(
-                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = "Play or pause",
-                modifier = Modifier.size(54.dp),
-            )
+            if (isBuffering) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(54.dp),
+                    color = accent,
+                    strokeWidth = 4.dp,
+                )
+            } else {
+                Icon(
+                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = "Play or pause",
+                    modifier = Modifier.size(54.dp),
+                )
+            }
         }
         IconButton(onClick = onNext, enabled = enabled && hasTrack) {
             Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(38.dp))
@@ -2315,7 +2708,7 @@ private fun PlayerChannelOutputDialog(
 
 private suspend fun loadTrackSeedColor(
     context: Context,
-    artwork: Uri,
+    artwork: Uri?,
     trackUri: Uri,
 ): Int? {
     val cacheKey = "$artwork|$trackUri"
@@ -2325,7 +2718,7 @@ private suspend fun loadTrackSeedColor(
 
     val seedColor =
         withContext(Dispatchers.IO) {
-            loadSeedColorWithCoil(context, artwork)
+            artwork?.let { loadSeedColorWithCoil(context, it) }
                 ?: loadSeedColorWithCoil(context, trackUri)
                 ?: loadEmbeddedSeedColor(context, trackUri)
         }
