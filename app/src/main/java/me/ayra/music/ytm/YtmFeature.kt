@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,11 +60,13 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -1249,7 +1252,10 @@ private fun YoutubeHomeScreen(
 
                     if (allShelves.isEmpty() && result.quickPicks.isEmpty()) {
                         item {
-                            SearchEmpty(ytmString("home_empty", "No content available. Try signing in."))
+                            SearchEmpty(
+                                ytmString("home_empty", "No content available. Try signing in."),
+                                fancyBackgroundEnabled = fancyBackgroundEnabled,
+                            )
                         }
                     }
                 }
@@ -2016,7 +2022,7 @@ private fun YoutubeLibraryScreen(
                         library.playlists.isEmpty()
                     ) {
                         item {
-                            SearchEmpty(ytmString("library_empty", "No playlists found"))
+                            SearchEmpty(ytmString("library_empty", "No playlists found"), fancyBackgroundEnabled = fancyBackgroundEnabled)
                         }
                     }
                 }
@@ -2423,17 +2429,70 @@ private fun AccountDialog(
 }
 
 @Composable
-private fun SearchEmpty(message: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+private fun SearchEmpty(
+    message: String?,
+    modifier: Modifier = Modifier,
+    fancyBackgroundEnabled: Boolean? = false,
+) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = message,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(18.dp),
-        )
+        OutlinedCard(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(28.dp),
+            colors =
+                CardDefaults.outlinedCardColors(
+                    containerColor =
+                        MaterialTheme.colorScheme.surfaceContainer.copy(
+                            alpha = if (fancyBackgroundEnabled == true) FANCY_TAB_CONTENT_ALPHA else 1f,
+                        ),
+                ),
+            border =
+                BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                ),
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LibraryMusic,
+                        contentDescription = null,
+                        modifier = Modifier.padding(18.dp).size(36.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+
+                Text(
+                    text = message ?: "Nothing found",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+
+                Text(
+                    text = stringResource(R.string.empty_state_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
 
@@ -2581,7 +2640,7 @@ fun YtmAlbumDetailScreen(
         ) {
             when {
                 error != null -> {
-                    item { SearchEmpty(error.orEmpty()) }
+                    item { SearchEmpty(error.orEmpty(), fancyBackgroundEnabled = fancyBackgroundEnabled) }
                 }
 
                 detail == null -> {
@@ -2602,7 +2661,7 @@ fun YtmAlbumDetailScreen(
                         )
                     }
                     if (queue.isEmpty()) {
-                        item { SearchEmpty(ytmString("album_empty", "No tracks found")) }
+                        item { SearchEmpty(ytmString("album_empty", "No tracks found"), fancyBackgroundEnabled = fancyBackgroundEnabled) }
                     } else {
                         item {
                             YtmAlbumTrackListHeader(
@@ -2826,7 +2885,7 @@ fun YtmPlaylistDetailScreen(
         ) {
             when {
                 error != null -> {
-                    item { SearchEmpty(error.orEmpty()) }
+                    item { SearchEmpty(error.orEmpty(), fancyBackgroundEnabled = fancyBackgroundEnabled) }
                 }
 
                 detail == null -> {
@@ -2838,7 +2897,7 @@ fun YtmPlaylistDetailScreen(
                 }
 
                 detail!!.songs.isEmpty() -> {
-                    item { SearchEmpty(ytmString("playlist_empty", "No tracks found")) }
+                    item { SearchEmpty(ytmString("playlist_empty", "No tracks found"), fancyBackgroundEnabled = fancyBackgroundEnabled) }
                 }
 
                 else -> {
