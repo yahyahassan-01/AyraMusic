@@ -23,6 +23,7 @@ class MusicPlaybackService : MediaSessionService() {
             .setSessionActivity(playerActivityPendingIntent())
             .setCallback(playbackSessionCallback())
             .build()
+        me.ayra.music.widget.WidgetSync.attach(this, player)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

@@ -10,7 +10,9 @@ plugins {
 
 val keystorePropertiesFile = rootProject.file("app/keystore/keystore.properties")
 val keystoreProperties = Properties()
-keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
 
 android {
     namespace = "me.ayra.music"
@@ -22,11 +24,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "me.ayra.music"
+        applicationId = "me.ayra.music.widget"
         minSdk = 24
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0-widget"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "IS_VGM_BUILD", "false")
@@ -48,7 +50,7 @@ android {
         debug {
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
             buildConfigField("boolean", "IS_YTM_BUILD", "false")
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs["release"] else signingConfigs["debug"]
         }
         release {
             isMinifyEnabled = true
@@ -59,7 +61,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs["release"] else signingConfigs["debug"]
         }
         create("debugVGM") {
             initWith(getByName("debug"))
@@ -69,7 +71,7 @@ android {
             isDebuggable = true
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
             buildConfigField("boolean", "IS_YTM_BUILD", "false")
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs["release"] else signingConfigs["debug"]
         }
         create("releaseVGM") {
             initWith(getByName("release"))
@@ -80,7 +82,7 @@ android {
             versionNameSuffix = "-vgm"
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
             buildConfigField("boolean", "IS_YTM_BUILD", "false")
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs["release"] else signingConfigs["debug"]
         }
         create("debugYTM") {
             initWith(getByName("debug"))
@@ -89,7 +91,7 @@ android {
             isDebuggable = true
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
             buildConfigField("boolean", "IS_YTM_BUILD", "true")
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs["release"] else signingConfigs["debug"]
         }
         create("releaseYTM") {
             initWith(getByName("release"))
@@ -99,7 +101,7 @@ android {
             versionNameSuffix = "-ytm"
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
             buildConfigField("boolean", "IS_YTM_BUILD", "true")
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs["release"] else signingConfigs["debug"]
         }
         create("debugVGMYTM") {
             initWith(getByName("debugVGM"))
@@ -108,7 +110,7 @@ android {
             isDebuggable = true
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
             buildConfigField("boolean", "IS_YTM_BUILD", "true")
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs["release"] else signingConfigs["debug"]
         }
         create("releaseVGMYTM") {
             initWith(getByName("releaseVGM"))
@@ -118,7 +120,7 @@ android {
             versionNameSuffix = "-vgm-ytm"
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
             buildConfigField("boolean", "IS_YTM_BUILD", "true")
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs["release"] else signingConfigs["debug"]
         }
     }
     compileOptions {
@@ -185,14 +187,6 @@ dependencies {
     implementation(libs.pipepipe.extractor)
     implementation(libs.android.taglib)
     ksp(libs.androidx.room.compiler)
-    add("debugVGMImplementation", project(":vgmstream-core"))
-    add("debugVGMImplementation", project(":vgmstream-media3"))
-    add("releaseVGMImplementation", project(":vgmstream-core"))
-    add("releaseVGMImplementation", project(":vgmstream-media3"))
-    add("debugVGMYTMImplementation", project(":vgmstream-core"))
-    add("debugVGMYTMImplementation", project(":vgmstream-media3"))
-    add("releaseVGMYTMImplementation", project(":vgmstream-core"))
-    add("releaseVGMYTMImplementation", project(":vgmstream-media3"))
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

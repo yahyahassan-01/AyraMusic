@@ -1,0 +1,114 @@
+Downloading https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+.............10%.............20%.............30%.............40%.............50%.............60%.............70%.............80%.............90%.............100%
+
+Welcome to Gradle 9.3.1!
+
+Here are the highlights of this release:
+ - Test reporting improvements
+ - Error and warning improvements
+ - Build authoring improvements
+
+For more details see https://docs.gradle.org/9.3.1/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :app
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/build.gradle.kts:139:22: 'fun srcDir(srcDir: Any): Any' is deprecated. Use `directories` mutable set instead.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/build.gradle.kts:140:21: 'fun srcDir(srcDir: Any): Any' is deprecated. Use `directories` mutable set instead.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/build.gradle.kts:150:22: 'fun srcDir(srcDir: Any): Any' is deprecated. Use `directories` mutable set instead.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:processDebugNavigationResources
+> Task :app:parseDebugLocalResources
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:javaPreCompileDebug
+> Task :app:generateDebugRFile
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets
+> Task :app:checkDebugDuplicateClasses
+> Task :app:desugarDebugFileDependencies
+> Task :app:l8DexDesugarLibDebug
+> Task :app:kspDebugKotlin
+> Task :app:mergeExtDexDebug
+> Task :app:mergeLibDexDebug
+> Task :app:mapDebugSourceSetPaths
+> Task :app:checkDebugAarMetadata
+> Task :app:compileDebugNavigationResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:mergeDebugResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:mergeDebugJniLibFolders
+> Task :app:processDebugManifestForPackage
+> Task :app:mergeDebugNativeLibs
+
+> Task :app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libtaglib_jni.so. Run with --info option to learn more.
+
+> Task :app:validateSigningDebug
+> Task :app:processDebugResources
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/HybridPlayer.kt:401:61 Unnecessary non-null assertion (!!) on a non-null receiver of type 'AudioFocusRequest'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/HybridPlayer.kt:413:68 Unnecessary non-null assertion (!!) on a non-null receiver of type 'AudioFocusRequest'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/MainActivity.kt:157:20 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:1460:36 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:1696:36 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:1857:36 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:2237:43 'val Icons.Rounded.QueueMusic: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.QueueMusic.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:2969:36 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:3160:43 'val Icons.Rounded.QueueMusic: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.QueueMusic.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:3217:36 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:4050:32 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:4374:36 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:5101:36 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:5254:32 'val Icons.Filled.Sort: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Sort.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/home/HomeScreens.kt:5353:28 'val Icons.Filled.Sort: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Sort.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/player/PlayerScreens.kt:949:32 'val Icons.Filled.QueueMusic: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.QueueMusic.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/player/PlayerScreens.kt:1076:34 Unnecessary safe call on a non-null receiver of type 'Track'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/player/PlayerScreens.kt:1528:32 'val Icons.Filled.QueueMusic: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.QueueMusic.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/player/PlayerScreens.kt:2174:39 'val Icons.Filled.Sort: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Sort.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ui/settings/AppUpdate.kt:92:45 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/AudioMetadata.kt:23:49 Unnecessary safe call on a non-null receiver of type 'Class<Int>'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/AudioMetadata.kt:24:48 Unnecessary safe call on a non-null receiver of type 'Class<Int>'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/AudioMetadata.kt:25:48 Unnecessary safe call on a non-null receiver of type 'Class<Int>'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmDownloadService.kt:174:39 'fun <T : Parcelable!> getParcelableExtra(p0: String!): T?' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmDownloadService.kt:383:42 Elvis operator (?:) always returns the left operand of non-nullable type 'ResponseBody'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmFeature.kt:397:17 Expression is unused.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmFeature.kt:439:17 Expression is unused.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmFeature.kt:1817:55 Unnecessary non-null assertion (!!) on a non-null receiver of type 'YtmPlaylist'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmFeature.kt:1817:87 Unnecessary non-null assertion (!!) on a non-null receiver of type 'YtmPlaylist'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmFeature.kt:1966:73 Unnecessary non-null assertion (!!) on a non-null receiver of type 'YtmPlaylist'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmFeature.kt:1969:92 Unnecessary non-null assertion (!!) on a non-null receiver of type 'YtmPlaylist'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmFeature.kt:1969:124 Unnecessary non-null assertion (!!) on a non-null receiver of type 'YtmPlaylist'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmRepository.kt:496:37 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmRepository.kt:905:48 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmRepository.kt:928:44 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmRepository.kt:1061:32 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmRepository.kt:1062:39 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmRepository.kt:1884:21 Expression is unused.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmRepository.kt:1906:17 Expression is unused.
+w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/ytm/YtmRepository.kt:1938:17 Expression is unused.
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:processDebugJavaRes
+> Task :app:mergeDebugJavaResource
+> Task :app:dexBuilderDebug
+> Task :app:mergeProjectDexDebug
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+
+[Incubating] Problems report is available at: file:///home/runner/work/AyraMusic/AyraMusic/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 4m 56s
+39 actionable tasks: 39 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.3.1/userguide/configuration_cache_enabling.html

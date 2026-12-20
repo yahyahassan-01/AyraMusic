@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">Ayra Music widget</string>
+    <string name="widget_description">Album art, track info and playback controls for Ayra Music.</string>
+    <string name="widget_idle_title">Nothing playing</string>
+    <string name="widget_idle_subtitle">Tap to open Ayra Music</string>
+    <string name="widget_unknown_artist">Unknown artist</string>
+    <string name="widget_album_art">Album art</string>
+    <string name="widget_previous">Previous track</string>
+    <string name="widget_next">Next track</string>
+    <string name="widget_play_pause">Play or pause</string>
+</resources>
