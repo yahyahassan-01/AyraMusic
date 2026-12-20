@@ -50,6 +50,12 @@ jobs:
           done
           "$SDKMANAGER" --list_installed 2>/dev/null | head -40 || true
 
+      - name: Restore debug signing keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
       - name: Cache Gradle
         uses: actions/cache@v4
         with:
@@ -61,7 +67,7 @@ jobs:
 
       - name: Apply widget sources
         run: |
-          bash add-widget.sh
+          bash widget-setup.sh
           git status --short
 
       - name: Build debug APK
@@ -85,7 +91,7 @@ jobs:
         run: |
           mkdir -p out
           ls -l app/build/outputs/apk/debug/
-          cp app/build/outputs/apk/debug/app-debug.apk out/AyraMusic-widget-1.3.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/AyraMusic-widget-1.3.1.apk
           ls -l out
 
       - name: Upload APK artifact
@@ -93,7 +99,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AyraMusic-widget-apk
-          path: out/AyraMusic-widget-1.3.0.apk
+          path: out/AyraMusic-widget-1.3.1.apk
 
       - name: Commit widget sources
         if: success()
@@ -110,14 +116,17 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: widget-v1
-          name: AyraMusic 1.3.0 with a home screen widget
+          tag_name: widget-v2
+          name: AyraMusic 1.3.1 with home screen widgets
           body: |
-            AyraMusic 1.2.0 plus a home screen widget in the style of Samsung Music.
+            AyraMusic with two home screen widgets in the style of Samsung Music.
 
-            - Widget shows album art, title, artist and previous / play-pause / next.
-            - Controls drive the real playback session; artwork follows the current track.
-            - Tapping the artwork or the text opens the full player.
-            - With nothing playing it shows an idle card that opens the app.
-            - Installable next to the official AyraMusic build (separate app id).
-          files: out/AyraMusic-widget-1.3.0.apk
+            2x2: full-bleed album art, title and artist over a bottom scrim, previous / play-pause / next.
+            2x4: wide card, artwork on the left, title and artist, then favourite, shuffle, previous,
+            play-pause, next, repeat and an open-player button.
+
+            - Controls drive the real playback session; artwork and card tint follow the current track.
+            - The heart reads and toggles the real favourite state of the track.
+            - With nothing playing both widgets show an idle card that opens the app.
+            - Installs next to the official AyraMusic build (separate app id).
+          files: out/AyraMusic-widget-1.3.1.apk
