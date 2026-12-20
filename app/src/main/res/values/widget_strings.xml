@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_label">Ayra Music widget</string>
-    <string name="widget_description">Album art, track info and playback controls for Ayra Music.</string>
+    <string name="widget_label">Ayra Music</string>
+    <string name="widget_wide_label">Ayra Music wide</string>
+    <string name="widget_description">Album art with track info and playback controls for Ayra Music.</string>
+    <string name="widget_wide_description">Wide Ayra Music card with artwork, track info, transport, shuffle, repeat and favourite.</string>
     <string name="widget_idle_title">Nothing playing</string>
     <string name="widget_idle_subtitle">Tap to open Ayra Music</string>
     <string name="widget_unknown_artist">Unknown artist</string>
@@ -9,4 +11,8 @@
     <string name="widget_previous">Previous track</string>
     <string name="widget_next">Next track</string>
     <string name="widget_play_pause">Play or pause</string>
+    <string name="widget_favorite">Favourite</string>
+    <string name="widget_shuffle">Shuffle</string>
+    <string name="widget_repeat">Repeat</string>
+    <string name="widget_queue">Open player</string>
 </resources>

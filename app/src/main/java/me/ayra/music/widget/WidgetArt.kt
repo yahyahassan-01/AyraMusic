@@ -5,24 +5,37 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
 import android.util.Log
+import androidx.palette.graphics.Palette
 
-/** Decodes album artwork into a small rounded bitmap that fits in a widget RemoteViews payload. */
+/** Bitmap helpers for the widgets: artwork decoding, cropping, rounding and card backgrounds. */
 object WidgetArt {
     private const val TAG = "MusicWidget"
-    private const val TARGET_PX = 176
-    private const val CORNER_RATIO = 0.16f
+    private const val STORE_PX = 360
+    private const val MAX_RENDER_PX = 420
 
-    fun load(context: Context, artworkUri: Uri?, artworkData: ByteArray?): Bitmap? {
+    fun loadSquare(context: Context, artworkUri: Uri?, artworkData: ByteArray?): Bitmap? {
         val raw = decode(context, artworkUri, artworkData) ?: return null
-        return runCatching { roundedSquare(raw, TARGET_PX) }
+        return runCatching { square(raw) }
             .onFailure { error -> Log.w(TAG, "Unable to build widget artwork", error) }
             .getOrNull()
+    }
+
+    fun dominantColor(bitmap: Bitmap): Int {
+        val palette = runCatching { Palette.from(bitmap).generate() }.getOrNull() ?: return 0
+        val swatch =
+            palette.vibrantSwatch
+                ?: palette.darkVibrantSwatch
+                ?: palette.mutedSwatch
+                ?: palette.dominantSwatch
+        return swatch?.rgb ?: 0
     }
 
     private fun decode(context: Context, artworkUri: Uri?, artworkData: ByteArray?): Bitmap? {
@@ -56,31 +69,113 @@ object WidgetArt {
         if (width <= 0 || height <= 0) return 1
         var sample = 1
         var shortest = minOf(width, height)
-        while (shortest / 2 >= TARGET_PX) {
+        while (shortest / 2 >= STORE_PX) {
             shortest /= 2
             sample *= 2
         }
         return sample
     }
 
-    private fun roundedSquare(source: Bitmap, size: Int): Bitmap {
-        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private fun square(source: Bitmap): Bitmap {
+        val side = minOf(source.width, source.height)
+        if (side <= 0) return source
+        val left = (source.width - side) / 2
+        val top = (source.height - side) / 2
+        val cropped = Bitmap.createBitmap(source, left, top, side, side)
+        if (cropped.width <= STORE_PX) return cropped
+        val scaled = Bitmap.createScaledBitmap(cropped, STORE_PX, STORE_PX, true)
+        if (scaled !== cropped) cropped.recycle()
+        return scaled
+    }
 
-        val scale = size.toFloat() / minOf(source.width, source.height).toFloat()
+    /** Centre-crops [source] to the requested box and rounds its corners. */
+    fun cropRounded(
+        source: Bitmap,
+        widthPx: Int,
+        heightPx: Int,
+        radiusPx: Float,
+        scrim: Boolean = false,
+    ): Bitmap {
+        val width = widthPx.coerceIn(24, MAX_RENDER_PX)
+        val height = heightPx.coerceIn(24, MAX_RENDER_PX)
+        val scaleFactor = width.toFloat() / widthPx.coerceAtLeast(1)
+        val radius = (radiusPx * scaleFactor).coerceAtMost(minOf(width, height) / 2f)
+
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val bounds = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val path = Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) }
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val scale = maxOf(width.toFloat() / source.width, height.toFloat() / source.height)
         val matrix = Matrix().apply {
             postScale(scale, scale)
-            postTranslate(
-                (size - source.width * scale) / 2f,
-                (size - source.height * scale) / 2f,
-            )
+            postTranslate((width - source.width * scale) / 2f, (height - source.height * scale) / 2f)
         }
         paint.shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
             setLocalMatrix(matrix)
         }
-        val radius = size * CORNER_RATIO
-        canvas.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), radius, radius, paint)
+        canvas.drawPath(path, paint)
+
+        if (scrim) {
+            canvas.save()
+            canvas.clipPath(path)
+            val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val start = height * 0.42f
+            scrimPaint.shader =
+                LinearGradient(
+                    0f,
+                    start,
+                    0f,
+                    height.toFloat(),
+                    intArrayOf(0x00000000, 0x66000000, 0xD9000000.toInt()),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            canvas.drawRect(0f, start, width.toFloat(), height.toFloat(), scrimPaint)
+            canvas.restore()
+        }
+        return output
+    }
+
+    /** Rounded card background with a soft vertical gradient, drawn from the artwork palette. */
+    fun cardBackground(
+        widthPx: Int,
+        heightPx: Int,
+        radiusPx: Float,
+        topColor: Int,
+        bottomColor: Int,
+    ): Bitmap {
+        val width = widthPx.coerceIn(80, MAX_RENDER_PX)
+        val scale = width.toFloat() / widthPx.coerceAtLeast(1)
+        val height = (heightPx * scale).toInt().coerceIn(40, MAX_RENDER_PX)
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader =
+            LinearGradient(
+                0f,
+                0f,
+                0f,
+                height.toFloat(),
+                topColor,
+                bottomColor,
+                Shader.TileMode.CLAMP,
+            )
+        val radius = (radiusPx * scale).coerceAtMost(minOf(width, height) / 2f)
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, paint)
+        return output
+    }
+
+    fun roundedFill(widthPx: Int, heightPx: Int, radiusPx: Float, color: Int): Bitmap {
+        val width = widthPx.coerceIn(24, MAX_RENDER_PX)
+        val height = heightPx.coerceIn(24, MAX_RENDER_PX)
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        val radius = (radiusPx * (width.toFloat() / widthPx.coerceAtLeast(1)))
+            .coerceAtMost(minOf(width, height) / 2f)
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, paint)
         return output
     }
 }

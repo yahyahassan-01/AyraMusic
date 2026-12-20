@@ -1,5 +1,3 @@
-Downloading https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
-.............10%.............20%.............30%.............40%.............50%.............60%.............70%.............80%.............90%.............100%
 
 Welcome to Gradle 9.3.1!
 
@@ -33,27 +31,27 @@ w: file:///home/runner/work/AyraMusic/AyraMusic/app/build.gradle.kts:150:22: 'fu
 > Task :app:compressDebugAssets
 > Task :app:checkDebugDuplicateClasses
 > Task :app:desugarDebugFileDependencies
-> Task :app:l8DexDesugarLibDebug
-> Task :app:kspDebugKotlin
-> Task :app:mergeExtDexDebug
 > Task :app:mergeLibDexDebug
+> Task :app:l8DexDesugarLibDebug
 > Task :app:mapDebugSourceSetPaths
 > Task :app:checkDebugAarMetadata
 > Task :app:compileDebugNavigationResources
 > Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug
-> Task :app:mergeDebugResources
 > Task :app:processDebugMainManifest
 > Task :app:processDebugManifest
-> Task :app:mergeDebugJniLibFolders
 > Task :app:processDebugManifestForPackage
+> Task :app:mergeDebugJniLibFolders
+> Task :app:kspDebugKotlin
+> Task :app:mergeDebugResources
 > Task :app:mergeDebugNativeLibs
+> Task :app:mergeExtDexDebug
 
 > Task :app:stripDebugDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libtaglib_jni.so. Run with --info option to learn more.
 
-> Task :app:validateSigningDebug
 > Task :app:processDebugResources
+> Task :app:validateSigningDebug
 > Task :app:writeDebugAppMetadata
 > Task :app:writeDebugSigningConfigVersions
 > Task :app:compileDebugKotlin
@@ -109,6 +107,6 @@ w: file:///home/runner/work/AyraMusic/AyraMusic/app/src/main/java/me/ayra/music/
 
 [Incubating] Problems report is available at: file:///home/runner/work/AyraMusic/AyraMusic/build/reports/problems/problems-report.html
 
-BUILD SUCCESSFUL in 4m 56s
+BUILD SUCCESSFUL in 1m 26s
 39 actionable tasks: 39 executed
 Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.3.1/userguide/configuration_cache_enabling.html

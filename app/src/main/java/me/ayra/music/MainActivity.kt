@@ -427,6 +427,18 @@ class MusicViewModel(
     init {
         preferences.registerSettingsListener(settingsListener)
         AppEvents.ytmPlaybackMetadata += ytmMetadataObserver
+        me.ayra.music.widget.FavoriteSync.register(application) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val widgetFavoriteItems =
+                    LibraryDatabase.get(getApplication<Application>()).libraryDao().loadLibraryFavorites()
+                _library.update { state ->
+                    state.copy(
+                        favorites = widgetFavoriteItems.trackIds(),
+                        favoriteItems = widgetFavoriteItems,
+                    )
+                }
+            }
+        }
         AppEvents.rescanLibrary += rescanLibraryObserver
         connectController(application)
         viewModelScope.launch {
@@ -831,6 +843,7 @@ class MusicViewModel(
         }
         viewModelScope.launch {
             libraryScanner.setFavoriteItem(type, normalizedKey, favoriteNow)
+            me.ayra.music.widget.MusicWidgetProvider.refreshAll(getApplication())
         }
     }
 

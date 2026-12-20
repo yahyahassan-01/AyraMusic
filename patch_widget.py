@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wires the AyraMusic home screen widget into the fork. Safe to run more than once."""
+"""Wires the AyraMusic home screen widgets into the fork. Safe to run more than once."""
 
 import pathlib
 import re
@@ -7,6 +7,50 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
 changed = []
+
+RECEIVERS = """
+        <receiver
+            android:name=".widget.MusicWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/music_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MusicWidgetWideProvider"
+            android:exported="true"
+            android:label="@string/widget_wide_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/music_widget_wide_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false" />
+    </application>"""
+
+FAVORITE_SYNC = """        me.ayra.music.widget.FavoriteSync.register(application) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val widgetFavoriteItems =
+                    LibraryDatabase.get(getApplication<Application>()).libraryDao().loadLibraryFavorites()
+                _library.update { state ->
+                    state.copy(
+                        favorites = widgetFavoriteItems.trackIds(),
+                        favoriteItems = widgetFavoriteItems,
+                    )
+                }
+            }
+        }
+"""
 
 
 def read(relative):
@@ -25,22 +69,15 @@ def require(text, needle, relative):
 
 manifest_path = "app/src/main/AndroidManifest.xml"
 manifest = read(manifest_path)
-if "MusicWidgetProvider" not in manifest:
+if "MusicWidgetWideProvider" not in manifest:
     require(manifest, "\n    </application>", manifest_path)
-    receiver = """
-        <receiver
-            android:name=".widget.MusicWidgetProvider"
-            android:exported="true"
-            android:label="@string/widget_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/music_widget_info" />
-        </receiver>
-    </application>"""
-    manifest = manifest.replace("\n    </application>", receiver, 1)
+    manifest = re.sub(
+        r'\n\s*<receiver\s+android:name="\.widget\.MusicWidgetProvider".*?</receiver>',
+        "",
+        manifest,
+        flags=re.S,
+    )
+    manifest = manifest.replace("\n    </application>", RECEIVERS, 1)
     write(manifest_path, manifest)
 
 service_path = "app/src/main/java/me/ayra/music/MusicPlaybackService.kt"
@@ -54,6 +91,26 @@ if "WidgetSync.attach" not in service:
         1,
     )
     write(service_path, service)
+
+main_path = "app/src/main/java/me/ayra/music/MainActivity.kt"
+main = read(main_path)
+
+if "FavoriteSync.register" not in main:
+    anchor = "        AppEvents.rescanLibrary += rescanLibraryObserver\n"
+    require(main, anchor, main_path)
+    main = main.replace(anchor, FAVORITE_SYNC + anchor, 1)
+    write(main_path, main)
+
+main = read(main_path)
+if "MusicWidgetProvider.refreshAll(getApplication())" not in main:
+    anchor = "            libraryScanner.setFavoriteItem(type, normalizedKey, favoriteNow)\n"
+    require(main, anchor, main_path)
+    main = main.replace(
+        anchor,
+        anchor + "            me.ayra.music.widget.MusicWidgetProvider.refreshAll(getApplication())\n",
+        1,
+    )
+    write(main_path, main)
 
 strings_path = "app/src/main/res/values/strings.xml"
 strings = read(strings_path)
@@ -115,8 +172,16 @@ if 'applicationId = "me.ayra.music"' in gradle:
         'applicationId = "me.ayra.music.widget"',
         1,
     )
-    gradle = gradle.replace("versionCode = 3", "versionCode = 4", 1)
-    gradle = gradle.replace('versionName = "1.2.0"', 'versionName = "1.3.0-widget"', 1)
+    write(gradle_path, gradle)
+
+gradle = read(gradle_path)
+if "versionCode = 5" not in gradle:
+    gradle = re.sub(r"versionCode = \d+", "versionCode = 5", gradle, count=1)
+    write(gradle_path, gradle)
+
+gradle = read(gradle_path)
+if 'versionName = "1.3.1-widget"' not in gradle:
+    gradle = re.sub(r'versionName = "[^"]*"', 'versionName = "1.3.1-widget"', gradle, count=1)
     write(gradle_path, gradle)
 
 print("patched:", ", ".join(sorted(set(changed))) if changed else "nothing (already applied)")

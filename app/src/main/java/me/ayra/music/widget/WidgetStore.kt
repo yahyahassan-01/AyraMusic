@@ -7,8 +7,8 @@ import android.util.Log
 import java.io.File
 
 /**
- * Playback state that the home screen widget renders. The playback service keeps this in sync, so
- * the widget can still draw the last known track when the app process is restarted by the launcher.
+ * Playback state that the home screen widgets render. The playback service keeps this in sync, so a
+ * widget can still draw the last known track when the app process was restarted by the launcher.
  */
 data class WidgetSnapshot(
     val hasTrack: Boolean,
@@ -16,9 +16,26 @@ data class WidgetSnapshot(
     val artist: String,
     val isPlaying: Boolean,
     val mediaId: String,
+    val trackId: Long,
+    val isFavorite: Boolean,
+    val shuffleEnabled: Boolean,
+    val repeatMode: Int,
+    val baseColor: Int,
 ) {
     companion object {
-        val EMPTY = WidgetSnapshot(false, "", "", false, "")
+        val EMPTY =
+            WidgetSnapshot(
+                hasTrack = false,
+                title = "",
+                artist = "",
+                isPlaying = false,
+                mediaId = "",
+                trackId = 0L,
+                isFavorite = false,
+                shuffleEnabled = false,
+                repeatMode = 0,
+                baseColor = 0,
+            )
     }
 }
 
@@ -30,6 +47,11 @@ object WidgetStore {
     private const val KEY_ARTIST = "artist"
     private const val KEY_PLAYING = "is_playing"
     private const val KEY_MEDIA_ID = "media_id"
+    private const val KEY_TRACK_ID = "track_id"
+    private const val KEY_FAVORITE = "is_favorite"
+    private const val KEY_SHUFFLE = "shuffle"
+    private const val KEY_REPEAT = "repeat"
+    private const val KEY_BASE_COLOR = "base_color"
 
     fun artFile(context: Context): File = File(context.filesDir, "widget_art.png")
 
@@ -41,6 +63,11 @@ object WidgetStore {
             artist = prefs.getString(KEY_ARTIST, "").orEmpty(),
             isPlaying = prefs.getBoolean(KEY_PLAYING, false),
             mediaId = prefs.getString(KEY_MEDIA_ID, "").orEmpty(),
+            trackId = prefs.getLong(KEY_TRACK_ID, 0L),
+            isFavorite = prefs.getBoolean(KEY_FAVORITE, false),
+            shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
+            repeatMode = prefs.getInt(KEY_REPEAT, 0),
+            baseColor = prefs.getInt(KEY_BASE_COLOR, 0),
         )
     }
 
@@ -53,9 +80,15 @@ object WidgetStore {
             .putString(KEY_ARTIST, snapshot.artist)
             .putBoolean(KEY_PLAYING, snapshot.isPlaying)
             .putString(KEY_MEDIA_ID, snapshot.mediaId)
+            .putLong(KEY_TRACK_ID, snapshot.trackId)
+            .putBoolean(KEY_FAVORITE, snapshot.isFavorite)
+            .putBoolean(KEY_SHUFFLE, snapshot.shuffleEnabled)
+            .putInt(KEY_REPEAT, snapshot.repeatMode)
+            .putInt(KEY_BASE_COLOR, snapshot.baseColor)
             .apply()
     }
 
+    /** Square, unrounded artwork. Each widget size crops and rounds it to its own box. */
     fun loadArt(context: Context): Bitmap? {
         val file = artFile(context)
         if (!file.exists()) return null

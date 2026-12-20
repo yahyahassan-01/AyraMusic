@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import me.ayra.music.EXTRA_OPEN_FULLSCREEN_PLAYER
@@ -42,6 +43,31 @@ object WidgetActions {
         }
     }
 
+    fun toggleShuffle(context: Context) {
+        withController(context) { controller, appContext ->
+            if (controller.mediaItemCount == 0) {
+                openApp(appContext)
+            } else {
+                controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+            }
+        }
+    }
+
+    fun cycleRepeat(context: Context) {
+        withController(context) { controller, appContext ->
+            if (controller.mediaItemCount == 0) {
+                openApp(appContext)
+            } else {
+                controller.repeatMode =
+                    when (controller.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+            }
+        }
+    }
+
     fun openApp(context: Context) {
         val snapshot = WidgetStore.read(context)
         val intent =
@@ -72,7 +98,7 @@ object WidgetActions {
                 runCatching { block(controller, appContext) }
                     .onFailure { error -> Log.w(TAG, "Widget action failed", error) }
                 mainHandler.postDelayed({ runCatching { controller.release() } }, 2_000L)
-                mainHandler.postDelayed({ MusicWidgetProvider.refreshAll(appContext) }, 500L)
+                mainHandler.postDelayed({ WidgetRenderer.refreshAll(appContext) }, 500L)
             },
             ContextCompat.getMainExecutor(appContext),
         )
