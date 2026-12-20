@@ -19,7 +19,7 @@ import androidx.palette.graphics.Palette
 object WidgetArt {
     private const val TAG = "MusicWidget"
     private const val STORE_PX = 360
-    private const val MAX_RENDER_PX = 420
+    private const val MAX_RENDER_PX = 340
 
     fun loadSquare(context: Context, artworkUri: Uri?, artworkData: ByteArray?): Bitmap? {
         val raw = decode(context, artworkUri, artworkData) ?: return null
@@ -121,15 +121,16 @@ object WidgetArt {
             canvas.save()
             canvas.clipPath(path)
             val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            val start = height * 0.42f
+            // Bottom-anchored only: the cover keeps its real colours above this line.
+            val start = height * 0.45f
             scrimPaint.shader =
                 LinearGradient(
                     0f,
                     start,
                     0f,
                     height.toFloat(),
-                    intArrayOf(0x00000000, 0x66000000, 0xD9000000.toInt()),
-                    floatArrayOf(0f, 0.45f, 1f),
+                    intArrayOf(0x00000000, 0x55000000, 0xD9000000.toInt()),
+                    floatArrayOf(0f, 0.5f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             canvas.drawRect(0f, start, width.toFloat(), height.toFloat(), scrimPaint)
