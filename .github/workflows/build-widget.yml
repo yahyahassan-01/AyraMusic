@@ -67,14 +67,20 @@ jobs:
 
       - name: Apply widget sources
         run: |
-          bash widget-setup.sh
+          LATEST=$(ls widget-setup*.sh 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$LATEST" ]; then
+            echo "applying $LATEST"
+            bash "$LATEST"
+          else
+            echo "no setup script found"
+          fi
           git status --short
 
       - name: Build debug APK
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8" 2>&1 | tee build.log | tail -n 300
+          ./gradlew :app:assembleRelease :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8" 2>&1 | tee build.log | tail -n 300
 
       - name: Publish build log when the build fails
         if: failure()
@@ -91,15 +97,16 @@ jobs:
         run: |
           mkdir -p out
           ls -l app/build/outputs/apk/debug/
-          cp app/build/outputs/apk/debug/app-debug.apk out/AyraMusic-widget-1.3.1.apk
+          cp app/build/outputs/apk/release/app-release.apk out/AyraMusic-1.3.2.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/AyraMusic-1.3.2-debug.apk
           ls -l out
 
       - name: Upload APK artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: AyraMusic-widget-apk
-          path: out/AyraMusic-widget-1.3.1.apk
+          name: AyraMusic-apks
+          path: out/*.apk
 
       - name: Commit widget sources
         if: success()
@@ -116,17 +123,16 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: widget-v2
-          name: AyraMusic 1.3.1 with home screen widgets
+          tag_name: widget-v3
+          name: AyraMusic 1.3.2 release with home screen widgets
           body: |
-            AyraMusic with two home screen widgets in the style of Samsung Music.
+            AyraMusic 1.3.2, release build, with two home screen widgets in the style of Samsung Music.
 
-            2x2: full-bleed album art, title and artist over a bottom scrim, previous / play-pause / next.
-            2x4: wide card, artwork on the left, title and artist, then favourite, shuffle, previous,
-            play-pause, next, repeat and an open-player button.
+            2x2: a square card centred in its cell, full-bleed cover (centre-crop, never stretched),
+            title and artist over a bottom-anchored scrim, previous / play-pause / next.
+            2x4: full-height cover inset 8dp on the left, title and artist beside it, a bold transport
+            row with a filled play button, then favourite / shuffle / repeat / open-player.
 
-            - Controls drive the real playback session; artwork and card tint follow the current track.
-            - The heart reads and toggles the real favourite state of the track.
-            - With nothing playing both widgets show an idle card that opens the app.
-            - Installs next to the official AyraMusic build (separate app id).
-          files: out/AyraMusic-widget-1.3.1.apk
+            AyraMusic-1.3.2.apk is the release build (R8 minified, same signing key as 1.3.1).
+            AyraMusic-1.3.2-debug.apk is the debug fallback if the release build misbehaves.
+          files: out/*.apk
