@@ -17,6 +17,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -70,6 +71,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import coil3.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
@@ -383,6 +385,8 @@ data class PlayerState(
     val queue: List<Track> = emptyList(),
     val lyrics: Lyrics? = null,
     val lyricsLoading: Boolean = false,
+    val sleepTimerRemainingMs: Long = 0L,
+    val sleepTimerEndOfTrack: Boolean = false,
 )
 
 class MusicViewModel(
@@ -445,6 +449,7 @@ class MusicViewModel(
             while (true) {
                 publishPlayerState()
                 pauseIfVolumeZero(application)
+                tickSleepTimer()
                 delay(500)
             }
         }
@@ -503,6 +508,70 @@ class MusicViewModel(
                     ContextCompat.getMainExecutor(context),
                 )
             }
+    }
+
+    private var sleepTimerDeadlineMs = 0L
+    private var sleepTimerEndOfTrack = false
+    private var sleepTimerEndOfTrackIndex = -1
+    private var sleepTimerAwaitingPlay = false
+
+    fun setSleepTimer(minutes: Int) {
+        val player = controller ?: return
+        sleepTimerEndOfTrack = minutes <= 0
+        sleepTimerAwaitingPlay = sleepTimerEndOfTrack && !player.playWhenReady
+        sleepTimerEndOfTrackIndex = if (sleepTimerEndOfTrack) player.currentMediaItemIndex else -1
+        sleepTimerDeadlineMs =
+            if (sleepTimerEndOfTrack) 0L else SystemClock.elapsedRealtime() + minutes * 60_000L
+        val args = Bundle().apply { putInt(SleepTimer.ARG_MINUTES, minutes.coerceAtLeast(0)) }
+        player.sendCustomCommand(SleepTimer.command(SleepTimer.ACTION_SET), args)
+        publishSleepTimer()
+    }
+
+    fun cancelSleepTimer() {
+        controller?.sendCustomCommand(SleepTimer.command(SleepTimer.ACTION_CANCEL), Bundle.EMPTY)
+        sleepTimerDeadlineMs = 0L
+        sleepTimerEndOfTrack = false
+        sleepTimerEndOfTrackIndex = -1
+        sleepTimerAwaitingPlay = false
+        publishSleepTimer()
+    }
+
+    private fun tickSleepTimer() {
+        val player = controller ?: return
+        if (sleepTimerEndOfTrack) {
+            if (sleepTimerAwaitingPlay) {
+                if (player.playWhenReady) sleepTimerAwaitingPlay = false
+                return
+            }
+            val ended =
+                !player.playWhenReady ||
+                    player.currentMediaItemIndex != sleepTimerEndOfTrackIndex ||
+                    player.playbackState == Player.STATE_ENDED
+            if (ended) cancelSleepTimer()
+            return
+        }
+        if (sleepTimerDeadlineMs == 0L) return
+        if (SystemClock.elapsedRealtime() >= sleepTimerDeadlineMs) {
+            sleepTimerDeadlineMs = 0L
+            publishSleepTimer()
+            return
+        }
+        publishSleepTimer()
+    }
+
+    private fun publishSleepTimer() {
+        val remaining =
+            if (sleepTimerDeadlineMs == 0L) {
+                0L
+            } else {
+                (sleepTimerDeadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            }
+        _playerState.update {
+            it.copy(
+                sleepTimerRemainingMs = remaining,
+                sleepTimerEndOfTrack = sleepTimerEndOfTrack,
+            )
+        }
     }
 
     private val _importResult = MutableSharedFlow<Boolean>()
@@ -2651,6 +2720,8 @@ fun MusicApp(
                     onShuffle = viewModel::toggleShuffle,
                     onQueueTrackClick = { track -> viewModel.playTrack(track, playerState.queue) },
                     onRepeat = viewModel::toggleRepeat,
+                    onSetSleepTimer = viewModel::setSleepTimer,
+                    onCancelSleepTimer = viewModel::cancelSleepTimer,
                     collapsedBottomPadding =
                         if (youtubeMusicEnabled && navigator.currentRoute.isMainTab) {
                             run {

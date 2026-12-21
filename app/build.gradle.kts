@@ -27,8 +27,8 @@ android {
         applicationId = "me.ayra.music.widget"
         minSdk = 24
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.3.1-widget"
+        versionCode = 7
+        versionName = "1.4.0-widget"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "IS_VGM_BUILD", "false")
@@ -54,7 +54,7 @@ android {
         }
         release {
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
             buildConfigField("boolean", "IS_YTM_BUILD", "false")
             proguardFiles(
@@ -77,7 +77,7 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             // applicationIdSuffix = ".vgm"
             versionNameSuffix = "-vgm"
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
@@ -97,7 +97,7 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             versionNameSuffix = "-ytm"
             buildConfigField("boolean", "IS_VGM_BUILD", "false")
             buildConfigField("boolean", "IS_YTM_BUILD", "true")
@@ -116,7 +116,7 @@ android {
             initWith(getByName("releaseVGM"))
             matchingFallbacks += listOf("releaseVGM", "release")
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             versionNameSuffix = "-vgm-ytm"
             buildConfigField("boolean", "IS_VGM_BUILD", "true")
             buildConfigField("boolean", "IS_YTM_BUILD", "true")

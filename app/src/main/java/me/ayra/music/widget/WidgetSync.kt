@@ -60,6 +60,10 @@ object WidgetSync {
                             null
                         }
                     WidgetStore.saveArt(appContext, art)
+                    WidgetStore.saveBackdrop(
+                        appContext,
+                        art?.let { WidgetArt.blurredBackdrop(it, 200) },
+                    )
                     baseColor = art?.let { WidgetArt.dominantColor(it) } ?: 0
                 }
                 val snapshot =

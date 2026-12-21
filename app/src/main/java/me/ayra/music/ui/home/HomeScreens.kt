@@ -309,7 +309,7 @@ private const val ALBUM_SNAP_EXPAND_THRESHOLD = 0.35f
 private const val ALBUM_SNAP_FLING_DELTA_PX = 72
 const val FANCY_TAB_CONTENT_ALPHA = 0.5f
 private const val FANCY_TAB_CONTENT_ALPHA_TRANSPARENT = 0.0f
-private val HOME_TAB_WIDTH = 104.dp
+private val HOME_TAB_WIDTH = 84.dp
 private val MINI_PLAYER_RESERVED_BOTTOM = 116.dp
 private val LocalFancyTabContentBackground = staticCompositionLocalOf { false }
 private val FOLDER_TREE_ROOT_ORDER = listOf(FOLDER_TREE_INTERNAL, FOLDER_TREE_MICRO_SD, FOLDER_TREE_EXTERNAL)
@@ -1360,7 +1360,7 @@ private fun CenteredHomeTabs(
         ) {
             itemsIndexed(tabs, key = { _, tab -> tab.name }) { index, tab ->
                 val progress = (1f - abs(index - pagerPosition)).coerceIn(0f, 1f)
-                val scale = 0.8f + (0.5f * progress)
+                val scale = 0.92f + (0.16f * progress)
                 val color =
                     lerp(
                         MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1371,24 +1371,37 @@ private fun CenteredHomeTabs(
                     modifier =
                         Modifier
                             .width(HOME_TAB_WIDTH)
-                            .height(52.dp)
+                            .height(40.dp)
                             .clickable(enabled = enabled) { onTabClick(index) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(tab.labelRes),
-                        color = color,
-                        fontSize = 18.sp,
-                        fontWeight = if (progress >= 0.5f) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier =
-                            Modifier.graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            },
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = stringResource(tab.labelRes),
+                            color = color,
+                            fontSize = 14.sp,
+                            letterSpacing = 0.2.sp,
+                            fontWeight = if (progress >= 0.5f) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier =
+                                Modifier.graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier =
+                                Modifier
+                                    .width(14.dp)
+                                    .height(2.dp)
+                                    .alpha(progress)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
                 }
             }
         }

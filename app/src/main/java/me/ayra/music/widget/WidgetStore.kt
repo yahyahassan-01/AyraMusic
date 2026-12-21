@@ -55,6 +55,8 @@ object WidgetStore {
 
     fun artFile(context: Context): File = File(context.filesDir, "widget_art.png")
 
+    fun backdropFile(context: Context): File = File(context.filesDir, "widget_backdrop.png")
+
     fun read(context: Context): WidgetSnapshot {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return WidgetSnapshot(
@@ -93,6 +95,23 @@ object WidgetStore {
         val file = artFile(context)
         if (!file.exists()) return null
         return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    }
+
+    fun loadBackdrop(context: Context): Bitmap? {
+        val file = backdropFile(context)
+        if (!file.exists()) return null
+        return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    }
+
+    fun saveBackdrop(context: Context, bitmap: Bitmap?) {
+        val file = backdropFile(context)
+        if (bitmap == null) {
+            runCatching { file.delete() }
+            return
+        }
+        runCatching {
+            file.outputStream().use { stream -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream) }
+        }.onFailure { error -> Log.w(TAG, "Unable to store widget backdrop", error) }
     }
 
     fun saveArt(context: Context, bitmap: Bitmap?) {

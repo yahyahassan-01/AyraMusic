@@ -1,5 +1,7 @@
 package me.ayra.music.widget
 
+import android.util.TypedValue
+
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -7,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import androidx.media3.common.Player
@@ -73,12 +76,27 @@ object WidgetRenderer {
         val views = RemoteViews(context.packageName, layout)
         val art = if (snapshot.hasTrack) WidgetStore.loadArt(context) else null
 
+        val backdrop = if (wide && snapshot.hasTrack) WidgetStore.loadBackdrop(context) else null
         if (wide) {
-            views.setImageViewBitmap(
-                R.id.widget_bg,
-                WidgetArt.cardBackground(widthPx, heightPx, radiusPx, colors.top, colors.bottom),
-            )
-            val artPx = (76f * density).toInt()
+            if (backdrop != null) {
+                views.setImageViewBitmap(
+                    R.id.widget_bg,
+                    WidgetArt.cropRounded(backdrop, widthPx, heightPx, radiusPx),
+                )
+            } else {
+                views.setImageViewBitmap(
+                    R.id.widget_bg,
+                    WidgetArt.cardBackground(widthPx, heightPx, radiusPx, colors.top, colors.bottom),
+                )
+            }
+            // Near-full-height square cover, inset 8dp from the card edges, rounded on all corners.
+            // Perfectly square: the smaller of the space the card can give it, applied to both sides.
+            val artDp = minOf(heightDp - 16, widthDp / 2 - 8).coerceIn(80, 200)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutWidth(R.id.widget_art, artDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(R.id.widget_art, artDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+            }
+            val artPx = (artDp * density).toInt()
             if (art != null) {
                 views.setImageViewBitmap(
                     R.id.widget_art,
@@ -109,6 +127,13 @@ object WidgetRenderer {
             )
             tint(views, R.id.widget_queue, colors.content, 200)
 
+            // A filled circle behind play/pause makes it the strongest element of the cluster.
+            val playCircle = (46f * density).toInt()
+            views.setImageViewBitmap(
+                R.id.widget_play_bg,
+                WidgetArt.roundedFill(playCircle, playCircle, playCircle / 2f, colors.content),
+            )
+
             val secondary = if (snapshot.hasTrack) View.VISIBLE else View.GONE
             views.setViewVisibility(R.id.widget_heart, secondary)
             views.setViewVisibility(R.id.widget_shuffle, secondary)
@@ -132,15 +157,30 @@ object WidgetRenderer {
                 actionIntent(context, WidgetActionReceiver.ACTION_OPEN, 204),
             )
         } else {
+            // A true square: the shorter side of the cell, centred, with the rest of the cell left
+            // transparent so the launcher's wallpaper shows through.
+            val sideDp = minOf(widthDp, heightDp)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutWidth(R.id.widget_card, sideDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(R.id.widget_card, sideDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+            }
+            val sidePx = (sideDp * density).toInt().coerceAtLeast(160)
             if (art != null) {
                 views.setImageViewBitmap(
                     R.id.widget_bg,
-                    WidgetArt.cropRounded(art, widthPx, heightPx, radiusPx, scrim = true),
+                    WidgetArt.cropRounded(
+                        art,
+                        sidePx,
+                        sidePx,
+                        radiusPx,
+                        scrim = true,
+                        scrimColor = scrimTint(snapshot.baseColor),
+                    ),
                 )
             } else {
                 views.setImageViewBitmap(
                     R.id.widget_bg,
-                    WidgetArt.cardBackground(widthPx, heightPx, radiusPx, colors.top, colors.bottom),
+                    WidgetArt.cardBackground(sidePx, sidePx, radiusPx, colors.top, colors.bottom),
                 )
             }
         }
@@ -157,8 +197,9 @@ object WidgetRenderer {
                 snapshot.artist.isNotBlank() -> snapshot.artist
                 else -> context.getString(R.string.widget_unknown_artist)
             }
-        val contentColor = if (wide) colors.content else Color.WHITE
-        val secondaryColor = if (wide) colors.secondary else 0xCCFFFFFF.toInt()
+        val onPaletteCard = wide && backdrop == null
+        val contentColor = if (onPaletteCard) colors.content else Color.WHITE
+        val secondaryColor = if (onPaletteCard) colors.secondary else 0xCCFFFFFF.toInt()
 
         views.setTextViewText(R.id.widget_title, title)
         views.setTextViewText(R.id.widget_subtitle, subtitle)
@@ -169,7 +210,13 @@ object WidgetRenderer {
             R.id.widget_play_pause,
             if (snapshot.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
         )
-        tint(views, R.id.widget_play_pause, contentColor, 255)
+        val playGlyph =
+            if (wide) {
+                if (colors.content == Color.WHITE) colors.top else Color.WHITE
+            } else {
+                contentColor
+            }
+        tint(views, R.id.widget_play_pause, playGlyph, 255)
         tint(views, R.id.widget_previous, contentColor, 220)
         tint(views, R.id.widget_next, contentColor, 220)
 
@@ -191,9 +238,11 @@ object WidgetRenderer {
         )
 
         val openIntent = openAppIntent(context, snapshot.hasTrack)
-        views.setOnClickPendingIntent(R.id.widget_root, openIntent)
         if (wide) {
+            views.setOnClickPendingIntent(R.id.widget_root, openIntent)
             views.setOnClickPendingIntent(R.id.widget_art, openIntent)
+        } else {
+            views.setOnClickPendingIntent(R.id.widget_card, openIntent)
         }
         return views
     }
@@ -230,6 +279,15 @@ object WidgetRenderer {
             REQUEST_OPEN,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun scrimTint(baseColor: Int): Int {
+        if (baseColor == 0) return 0x000000
+        val hsv = FloatArray(3)
+        Color.colorToHSV(baseColor, hsv)
+        return Color.HSVToColor(
+            floatArrayOf(hsv[0], (hsv[1] * 0.7f).coerceIn(0.1f, 0.6f), 0.10f),
         )
     }
 

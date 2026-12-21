@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -95,6 +96,7 @@ object WidgetArt {
         heightPx: Int,
         radiusPx: Float,
         scrim: Boolean = false,
+        scrimColor: Int = 0x000000,
     ): Bitmap {
         val width = widthPx.coerceIn(24, MAX_RENDER_PX)
         val height = heightPx.coerceIn(24, MAX_RENDER_PX)
@@ -121,21 +123,50 @@ object WidgetArt {
             canvas.save()
             canvas.clipPath(path)
             val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            // Bottom-anchored only: the cover keeps its real colours above this line.
+            // Bottom-anchored only: the cover keeps its real colours above this line. The tint is
+            // pulled from the artwork palette so both widgets read as the same family.
             val start = height * 0.45f
+            val mid = Color.argb(0x55, Color.red(scrimColor), Color.green(scrimColor), Color.blue(scrimColor))
+            val end = Color.argb(0xD9, Color.red(scrimColor), Color.green(scrimColor), Color.blue(scrimColor))
             scrimPaint.shader =
                 LinearGradient(
                     0f,
                     start,
                     0f,
                     height.toFloat(),
-                    intArrayOf(0x00000000, 0x55000000, 0xD9000000.toInt()),
+                    intArrayOf(Color.TRANSPARENT, mid, end),
                     floatArrayOf(0f, 0.5f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             canvas.drawRect(0f, start, width.toFloat(), height.toFloat(), scrimPaint)
             canvas.restore()
         }
+        return output
+    }
+
+    /**
+     * Square crop with only the two left corners rounded, for a cover that runs the full height of
+     * the card against its left edge.
+     */
+    fun cropRoundedLeft(source: Bitmap, sizePx: Int, radiusPx: Float): Bitmap {
+        val size = sizePx.coerceIn(24, MAX_RENDER_PX)
+        val scaleFactor = size.toFloat() / sizePx.coerceAtLeast(1)
+        val radius = (radiusPx * scaleFactor).coerceAtMost(size / 2f)
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val bounds = RectF(0f, 0f, size.toFloat(), size.toFloat())
+        val radii = floatArrayOf(radius, radius, 0f, 0f, 0f, 0f, radius, radius)
+        val path = Path().apply { addRoundRect(bounds, radii, Path.Direction.CW) }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val scale = maxOf(size.toFloat() / source.width, size.toFloat() / source.height)
+        val matrix = Matrix().apply {
+            postScale(scale, scale)
+            postTranslate((size - source.width * scale) / 2f, (size - source.height * scale) / 2f)
+        }
+        paint.shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(matrix)
+        }
+        canvas.drawPath(path, paint)
         return output
     }
 
@@ -165,6 +196,26 @@ object WidgetArt {
             )
         val radius = (radiusPx * scale).coerceAtMost(minOf(width, height) / 2f)
         canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, paint)
+        return output
+    }
+
+    /** Cheap, one-off blurred backdrop: downscale hard, scale back up, then darken. */
+    fun blurredBackdrop(source: Bitmap, size: Int): Bitmap {
+        val side = size.coerceIn(64, 240)
+        val tiny = Bitmap.createScaledBitmap(source, 28, 28, true)
+        val blurred = Bitmap.createScaledBitmap(tiny, side, side, true)
+        if (tiny !== source && tiny !== blurred) tiny.recycle()
+        val output = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawBitmap(blurred, 0f, 0f, null)
+        if (blurred !== output) blurred.recycle()
+        canvas.drawRect(
+            0f,
+            0f,
+            side.toFloat(),
+            side.toFloat(),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() },
+        )
         return output
     }
 

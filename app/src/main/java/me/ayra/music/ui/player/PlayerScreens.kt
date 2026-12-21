@@ -127,6 +127,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import java.util.Locale
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
@@ -360,6 +362,8 @@ fun PlayerSheet(
     onShuffle: () -> Unit,
     onQueueTrackClick: (Track) -> Unit,
     onRepeat: () -> Unit,
+    onSetSleepTimer: (Int) -> Unit,
+    onCancelSleepTimer: () -> Unit,
     collapsedBottomPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
@@ -524,6 +528,8 @@ fun PlayerSheet(
             onPlayPause = onPlayPause,
             onNext = onNext,
             onRepeat = onRepeat,
+            onSetSleepTimer = onSetSleepTimer,
+            onCancelSleepTimer = onCancelSleepTimer,
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -592,6 +598,8 @@ private fun PlayerSurface(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onRepeat: () -> Unit,
+    onSetSleepTimer: (Int) -> Unit,
+    onCancelSleepTimer: () -> Unit,
     modifier: Modifier,
     shape: RoundedCornerShape,
 ) {
@@ -756,6 +764,8 @@ private fun PlayerSurface(
                     onPlayPause = onPlayPause,
                     onNext = onNext,
                     onRepeat = onRepeat,
+                    onSetSleepTimer = onSetSleepTimer,
+                    onCancelSleepTimer = onCancelSleepTimer,
                     seekAccent = animatedMiniAccent.primary,
                     onCoverSlotChanged = onCoverSlotChanged,
                     modifier = Modifier.fillMaxSize(),
@@ -816,6 +826,8 @@ private fun PlayerSurface(
                     onPlayPause = onPlayPause,
                     onNext = onNext,
                     onRepeat = onRepeat,
+                    onSetSleepTimer = onSetSleepTimer,
+                    onCancelSleepTimer = onCancelSleepTimer,
                     seekAccent = animatedMiniAccent.primary,
                     onCoverSlotChanged = onCoverSlotChanged,
                     modifier = Modifier.fillMaxSize(),
@@ -1030,6 +1042,8 @@ private fun ExpandedPlayerContent(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onRepeat: () -> Unit,
+    onSetSleepTimer: (Int) -> Unit,
+    onCancelSleepTimer: () -> Unit,
     seekAccent: Color,
     onCoverSlotChanged: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier,
@@ -1042,6 +1056,8 @@ private fun ExpandedPlayerContent(
     var confirmDownload by rememberSaveable { mutableStateOf(false) }
     var showDownloadProgress by rememberSaveable { mutableStateOf(false) }
     var channelDialog by rememberSaveable { mutableStateOf(false) }
+    var sleepTimerDialog by rememberSaveable { mutableStateOf(false) }
+    var sleepTimerCustomDialog by rememberSaveable { mutableStateOf(false) }
     var channelOutput by rememberSaveable { mutableStateOf(preferences.loadVgmChannelOutput()) }
     val isVgmstreamTrack = track?.isVgmstreamTrack() == true
     val ytmVideoId = track?.uri?.ytmVideoId()
@@ -1171,6 +1187,38 @@ private fun ExpandedPlayerContent(
             },
         )
     }
+    if (sleepTimerDialog) {
+        SleepTimerDialog(
+            remainingMs = playerState.sleepTimerRemainingMs,
+            endOfTrack = playerState.sleepTimerEndOfTrack,
+            onDismiss = { sleepTimerDialog = false },
+            onSelectMinutes = { minutes ->
+                sleepTimerDialog = false
+                onSetSleepTimer(minutes)
+            },
+            onSelectEndOfTrack = {
+                sleepTimerDialog = false
+                onSetSleepTimer(0)
+            },
+            onCancelTimer = {
+                sleepTimerDialog = false
+                onCancelSleepTimer()
+            },
+            onCustom = {
+                sleepTimerDialog = false
+                sleepTimerCustomDialog = true
+            },
+        )
+    }
+    if (sleepTimerCustomDialog) {
+        SleepTimerCustomDialog(
+            onDismiss = { sleepTimerCustomDialog = false },
+            onConfirm = { minutes ->
+                sleepTimerCustomDialog = false
+                onSetSleepTimer(minutes)
+            },
+        )
+    }
     if (channelDialog) {
         PlayerChannelOutputDialog(
             selectedValue = channelOutput,
@@ -1286,6 +1334,13 @@ private fun ExpandedPlayerContent(
                                     },
                                 )
                             }
+                            BouncyDropdownMenuItem(
+                                text = { Text(sleepTimerMenuLabel(playerState)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    sleepTimerDialog = true
+                                },
+                            )
                             BouncyDropdownMenuItem(
                                 text = { Text(stringResource(R.string.settings)) },
                                 onClick = {
@@ -2698,6 +2753,138 @@ private fun PlayerChannelOutputDialog(
             }
         },
         confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+private val sleepTimerPresets = listOf(15, 30, 45, 60)
+
+private fun formatSleepTimer(remainingMs: Long): String {
+    val totalSeconds = (remainingMs / 1000L).coerceAtLeast(0L)
+    return String.format(Locale.US, "%d:%02d", totalSeconds / 60L, totalSeconds % 60L)
+}
+
+@Composable
+private fun sleepTimerMenuLabel(playerState: PlayerState): String {
+    val remaining = playerState.sleepTimerRemainingMs
+    return when {
+        remaining > 0L -> stringResource(R.string.sleep_timer_active, formatSleepTimer(remaining))
+        playerState.sleepTimerEndOfTrack -> stringResource(R.string.sleep_timer_end_of_track_active)
+        else -> stringResource(R.string.sleep_timer)
+    }
+}
+
+@Composable
+private fun SleepTimerRow(
+    label: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, color = tint)
+    }
+}
+
+@Composable
+private fun SleepTimerDialog(
+    remainingMs: Long,
+    endOfTrack: Boolean,
+    onDismiss: () -> Unit,
+    onSelectMinutes: (Int) -> Unit,
+    onSelectEndOfTrack: () -> Unit,
+    onCancelTimer: () -> Unit,
+    onCustom: () -> Unit,
+) {
+    val active = remainingMs > 0L || endOfTrack
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sleep_timer)) },
+        text = {
+            Column {
+                if (active) {
+                    Text(
+                        text =
+                            if (endOfTrack) {
+                                stringResource(R.string.sleep_timer_end_of_track_active)
+                            } else {
+                                stringResource(R.string.sleep_timer_active, formatSleepTimer(remainingMs))
+                            },
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                sleepTimerPresets.forEach { minutes ->
+                    SleepTimerRow(
+                        label = stringResource(R.string.sleep_timer_minutes, minutes),
+                        onClick = { onSelectMinutes(minutes) },
+                    )
+                }
+                SleepTimerRow(
+                    label = stringResource(R.string.sleep_timer_custom),
+                    onClick = onCustom,
+                )
+                SleepTimerRow(
+                    label = stringResource(R.string.sleep_timer_end_of_track),
+                    onClick = onSelectEndOfTrack,
+                )
+                if (active) {
+                    SleepTimerRow(
+                        label = stringResource(R.string.sleep_timer_off),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onCancelTimer,
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun SleepTimerCustomDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val minutes = text.toIntOrNull()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sleep_timer_custom_title)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { value -> text = value.filter { it.isDigit() }.take(3) },
+                label = { Text(stringResource(R.string.sleep_timer_custom_hint)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { minutes?.let(onConfirm) },
+                enabled = minutes != null && minutes > 0,
+            ) {
+                Text(stringResource(R.string.ok))
+            }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
