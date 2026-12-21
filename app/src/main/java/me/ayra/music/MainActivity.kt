@@ -74,6 +74,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1076,13 +1077,34 @@ class MusicViewModel(
 
     fun exportPlaylistsJson(): String = exportCustomPlaylists(_library.value.playlists.filter { it.id.startsWith("custom-") })
 
+    private var lastQueueSource: List<Track>? = null
+    private var lastHydratedQueue: List<Track> = emptyList()
+    private var lastLibraryQueueSource: List<Track>? = null
+    private var lastLibraryQueue: List<Track> = emptyList()
+
+    private fun stableLibraryQueue(tracks: List<Track>): List<Track> {
+        if (tracks === lastLibraryQueueSource) return lastLibraryQueue
+        val built = controllerQueueFromLibrary(tracks)
+        lastLibraryQueueSource = tracks
+        lastLibraryQueue = built
+        return built
+    }
+
+    private fun cachedHydrated(queue: List<Track>): List<Track> {
+        if (queue === lastQueueSource) return lastHydratedQueue
+        val hydrated = queue.map { it.withCachedYtmMetadata() }
+        lastQueueSource = queue
+        lastHydratedQueue = hydrated
+        return hydrated
+    }
+
     private fun publishPlayerState() {
         val player = controller ?: return
         val queue =
             _playerState.value.queue
                 .takeIf { it.isNotEmpty() }
-                ?: controllerQueueFromLibrary(_library.value.tracks)
-        val hydratedQueue = queue.map { it.withCachedYtmMetadata() }
+                ?: stableLibraryQueue(_library.value.tracks)
+        val hydratedQueue = cachedHydrated(queue)
         val currentTrack =
             hydratedQueue.getOrNull(player.currentMediaItemIndex)
                 ?: player.currentMediaItem
@@ -2791,8 +2813,17 @@ private fun FancyAppBackground(
 ) {
     if (artwork == null) return
     Box(modifier = modifier.background(MaterialTheme.colorScheme.background)) {
+        val context = LocalContext.current
+        val request =
+            remember(artwork) {
+                ImageRequest
+                    .Builder(context)
+                    .data(artwork)
+                    .size(96)
+                    .build()
+            }
         AsyncImage(
-            model = artwork,
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier =

@@ -93,6 +93,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
@@ -4525,45 +4526,15 @@ private fun ArtistTrackTab(
             }
         }
 
-        albums.forEach { album ->
-            val albumTracks = album.tracks.sortedForAlbumPlayback()
-            val albumGroups = albumTracks.groupForAlbumDetail()
-            item(key = "artist-album-${album.id}") {
-                ArtistAlbumHeader(album)
-            }
-            albumGroups.forEachIndexed { groupIndex, group ->
-                if (albumTracks.any { it.discNumber > 0 } || albumTracks.map { it.folder }.distinct().size > 1) {
-                    item(key = "artist-album-${album.id}-group-${group.name}") {
-                        Text(
-                            text = group.name,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = if (groupIndex == 0) 12.dp else 24.dp, bottom = 8.dp),
-                        )
-                    }
-                }
-                items(group.tracks, key = { "artist-track-${album.id}-${it.id}" }) { track ->
-                    val index = group.tracks.indexOf(track)
-                    val isLastTrack =
-                        album == albums.lastOrNull() &&
-                            groupIndex == albumGroups.lastIndex &&
-                            index == group.tracks.lastIndex
-                    AlbumTrackRow(
-                        index = index + 1,
-                        track = track,
-                        showDivider = !isLastTrack,
-                        onClick = { onTrackClick(track, albumTracks) },
-                        currentTrackId = currentTrackId,
-                        onMenuClick = { onTrackMenu(track) },
-                    )
-                }
-            }
+        val artistTrackList = tracks.sortedForArtistPlayback()
+        itemsIndexed(artistTrackList, key = { _, track -> "artist-track-${track.id}" }) { index, track ->
+            ArtistTrackRow(
+                track = track,
+                isCurrent = track.id == currentTrackId,
+                showDivider = index != artistTrackList.lastIndex,
+                onClick = { onTrackClick(track, artistTrackList) },
+                onMenuClick = { onTrackMenu(track) },
+            )
         }
 
         if (tracks.isEmpty()) item { EmptyInline(stringResource(R.string.no_tracks_found)) }
@@ -5385,6 +5356,80 @@ private fun DetailSortHeader(
 }
 
 @Composable
+private fun ArtistTrackRow(
+    track: Track,
+    isCurrent: Boolean,
+    showDivider: Boolean,
+    onClick: () -> Unit,
+    onMenuClick: () -> Unit,
+) {
+    Column {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (isCurrent) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                AlbumArt(track.albumArtUri, Modifier.size(48.dp), RoundedCornerShape(12.dp))
+                if (isCurrent) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.GraphicEq,
+                            contentDescription = stringResource(R.string.now_playing),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            Text(
+                text = track.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 16.sp,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(start = 14.dp, end = 10.dp),
+            )
+            Text(
+                text = track.durationMs.formatDuration(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+            )
+            IconButton(onClick = onMenuClick, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.track_menu))
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 68.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+        }
+    }
+}
+
+@Composable
 private fun AlbumTrackRow(
     index: Int,
     track: Track,
@@ -5399,17 +5444,36 @@ private fun AlbumTrackRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (isCurrent) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            Color.Transparent
+                        },
+                    )
                     .clickable(onClick = onClick)
                     .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = index.toString(),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(34.dp),
-            )
+            if (isCurrent) {
+                Box(modifier = Modifier.width(34.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.GraphicEq,
+                        contentDescription = stringResource(R.string.now_playing),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = index.toString(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 16.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(34.dp),
+                )
+            }
             Text(
                 text = track.title,
                 maxLines = 1,
@@ -6049,13 +6113,40 @@ private fun TrackRow(
         modifier =
             modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (isCurrent) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    } else {
+                        Color.Transparent
+                    },
+                )
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
-                ).padding(vertical = 4.dp),
+                ).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AlbumArt(track.albumArtUri, Modifier.size(48.dp), RoundedCornerShape(12.dp))
+        Box(contentAlignment = Alignment.Center) {
+            AlbumArt(track.albumArtUri, Modifier.size(48.dp), RoundedCornerShape(12.dp))
+            if (isCurrent) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.GraphicEq,
+                        contentDescription = stringResource(R.string.now_playing),
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
         Column(
             modifier =
                 Modifier

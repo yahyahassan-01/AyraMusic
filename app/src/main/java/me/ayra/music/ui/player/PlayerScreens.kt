@@ -859,9 +859,18 @@ private fun FancyPlayerBackground(
     modifier: Modifier = Modifier,
 ) {
     val visibleAlpha = alpha.coerceIn(0f, 1f)
+    val context = LocalContext.current
+    val request =
+        remember(artwork) {
+            ImageRequest
+                .Builder(context)
+                .data(artwork)
+                .size(96)
+                .build()
+        }
     Box(modifier = modifier.alpha(visibleAlpha)) {
         AsyncImage(
-            model = artwork,
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier =

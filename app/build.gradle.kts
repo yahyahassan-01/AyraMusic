@@ -27,8 +27,8 @@ android {
         applicationId = "me.ayra.music.widget"
         minSdk = 24
         targetSdk = 37
-        versionCode = 7
-        versionName = "1.4.0-widget"
+        versionCode = 8
+        versionName = "1.4.1-widget"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "IS_VGM_BUILD", "false")

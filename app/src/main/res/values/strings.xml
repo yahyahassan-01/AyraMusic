@@ -218,6 +218,7 @@
     <string name="no_tracks_found">No tracks found</string>
     <string name="no_folders_found">No folders found</string>
     <string name="sleep_timer">Sleep timer</string>
+    <string name="now_playing">Now playing</string>
     <string name="sleep_timer_active">Sleep timer · %1$s left</string>
     <string name="sleep_timer_minutes">%1$d minutes</string>
     <string name="sleep_timer_custom">Custom…</string>

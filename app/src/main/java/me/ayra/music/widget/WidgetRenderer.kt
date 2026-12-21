@@ -91,7 +91,7 @@ object WidgetRenderer {
             }
             // Near-full-height square cover, inset 8dp from the card edges, rounded on all corners.
             // Perfectly square: the smaller of the space the card can give it, applied to both sides.
-            val artDp = minOf(heightDp - 16, widthDp / 2 - 8).coerceIn(80, 200)
+            val artDp = minOf(heightDp - 10, (widthDp * 46) / 100).coerceIn(80, 240)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 views.setViewLayoutWidth(R.id.widget_art, artDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
                 views.setViewLayoutHeight(R.id.widget_art, artDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
